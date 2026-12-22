@@ -1,0 +1,111 @@
+name: Build ShareX (macOS)
+
+on:
+  push:
+    branches:
+      - "**"
+    paths-ignore:
+      - "**/*.md"
+      - "**/*.gitignore"
+      - "**/*.gitattributes"
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never stop a run that may be publishing a release
+  cancel-in-progress: ${{ github.ref != 'refs/heads/macos-port' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - arm64
+          - x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Set version
+        # Same numbering as the Windows dev builds
+        if: github.ref == 'refs/heads/macos-port'
+        run: |
+          perl -pi -e 's{<Version>(\d+\.\d+\.\d+)</Version>}{<Version>$1.$ENV{GITHUB_RUN_NUMBER}</Version>}' Directory.build.props
+          grep "<Version>[0-9.]*\.$GITHUB_RUN_NUMBER</Version>" Directory.build.props
+
+      - name: Build ShareX.app
+        run: Scripts/build-macos.sh "${{ matrix.arch }}" Release
+
+      - name: Package
+        # Artifacts do not keep symbolic links and executable permissions, which the signed bundle needs, so zip it first
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw artifacts/macos/ShareX.app/Contents/Info.plist)"
+          name="ShareX-$version-macos-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent artifacts/macos/ShareX.app "$RUNNER_TEMP/$name"
+          echo "PACKAGE=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+          echo "\`$(shasum -a 256 "$RUNNER_TEMP/$name" | cut -d ' ' -f 1)\` $name" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macOS-${{ matrix.arch }}
+          path: ${{ env.PACKAGE }}
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/macos-port' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: macOS-*
+          path: Output
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: Output
+        run: |
+          arm64="$(ls ShareX-*-macos-arm64.zip)"
+          x64="$(ls ShareX-*-macos-x64.zip)"
+          version="${arm64#ShareX-}"
+          version="${version%-macos-arm64.zip}"
+
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Unofficial macOS build of ShareX. Requires macOS 14 or newer.
+
+          | Mac | File | SHA256 |
+          | --- | --- | --- |
+          | Apple silicon | $arm64 | \`$(sha256sum "$arm64" | cut -d ' ' -f 1)\` |
+          | Intel | $x64 | \`$(sha256sum "$x64" | cut -d ' ' -f 1)\` |
+
+          The application is not notarized by Apple, so macOS blocks it the first time. Move ShareX to Applications, open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
+          EOF
+
+          gh release create "macos-v$version" "$arm64" "$x64" --target "$GITHUB_SHA" --title "ShareX $version for macOS" --notes-file "$RUNNER_TEMP/body.md"
