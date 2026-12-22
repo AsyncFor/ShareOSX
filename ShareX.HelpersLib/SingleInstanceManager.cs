@@ -26,8 +26,12 @@
 using System;
 using System.IO;
 using System.IO.Pipes;
+#if WINDOWS
 using System.Security.AccessControl;
 using System.Security.Principal;
+#else
+using System.Security.Cryptography;
+#endif
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,7 +63,13 @@ namespace ShareX.HelpersLib
             PipeName = pipeName;
             IsSingleInstance = isSingleInstance;
 
+#if WINDOWS
             mutex = new MutexManager(MutexName, 0);
+#else
+            PipeName = GetSocketPipeName(pipeName);
+            // Unix scopes unprefixed names to the terminal session, and launchd gives every app launch its own.
+            mutex = new MutexManager($@"Global\{MutexName}-{Environment.UserName}", 0);
+#endif
             IsFirstInstance = mutex.HasHandle;
 
             if (IsSingleInstance)
@@ -77,6 +87,22 @@ namespace ShareX.HelpersLib
             }
         }
 
+#if !WINDOWS
+        // .NET places the pipe's socket at $TMPDIR/CoreFxPipe_<name>, and macOS limits socket paths to 103 bytes.
+        private static string GetSocketPipeName(string pipeName)
+        {
+            const int maxSocketPathLength = 103;
+            string socketPath = Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + pipeName);
+
+            if (Encoding.UTF8.GetByteCount(socketPath) <= maxSocketPathLength)
+            {
+                return pipeName;
+            }
+
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pipeName)), 0, 8);
+        }
+
+#endif
         protected virtual void OnArgumentsReceived(string[] arguments)
         {
             if (ArgumentsReceived != null)
@@ -93,6 +119,7 @@ namespace ShareX.HelpersLib
 
                 try
                 {
+#if WINDOWS
                     PipeSecurity pipeSecurity = new PipeSecurity();
 
                     using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
@@ -101,6 +128,9 @@ namespace ShareX.HelpersLib
                     }
 
                     using (NamedPipeServerStream namedPipeServer = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, pipeSecurity))
+#else
+                    using (NamedPipeServerStream namedPipeServer = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous))
+#endif
                     {
                         namedPipeServerCreated = true;
 
@@ -145,11 +175,17 @@ namespace ShareX.HelpersLib
         {
             try
             {
+#if WINDOWS
                 using (NamedPipeClientStream namedPipeClient = new NamedPipeClientStream(".", PipeName, PipeDirection.Out))
+#else
+                using (NamedPipeClientStream namedPipeClient = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly))
+#endif
                 {
                     namedPipeClient.Connect(ConnectTimeout);
 
+#if WINDOWS
                     AllowFirstInstanceToSetForeground(namedPipeClient);
+#endif
 
                     using (BinaryWriter writer = new BinaryWriter(namedPipeClient, Encoding.UTF8))
                     {
@@ -168,6 +204,7 @@ namespace ShareX.HelpersLib
             }
         }
 
+#if WINDOWS
         // Only the foreground process may bring a window to front; others just flash in the taskbar.
         // This instance was usually started by the foreground process (for example Explorer), so it passes that right on to the first instance.
         private static void AllowFirstInstanceToSetForeground(NamedPipeClientStream namedPipeClient)
@@ -186,6 +223,8 @@ namespace ShareX.HelpersLib
                 DebugHelper.WriteException(e);
             }
         }
+
+#endif
 
         public void Dispose()
         {

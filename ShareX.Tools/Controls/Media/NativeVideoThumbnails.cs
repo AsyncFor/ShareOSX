@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -148,3 +150,4 @@ internal static class NativeVideoThumbnails
     [DllImport("ole32.dll")]
     private static extern void CoUninitialize();
 }
+#endif

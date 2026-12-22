@@ -47,7 +47,8 @@ namespace ShareX.HelpersLib
             {
                 thread = new Thread(WorkThread);
                 thread.IsBackground = true;
-                thread.SetApartmentState(state);
+                // COM apartments exist only on Windows; other platforms throw for STA.
+                if (OperatingSystem.IsWindows()) thread.SetApartmentState(state);
                 thread.Start();
             }
         }

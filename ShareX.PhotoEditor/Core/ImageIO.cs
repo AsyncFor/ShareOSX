@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+using ShareX.AvaloniaUI.MacOS;
 using ShareX.HelpersLib;
 
 namespace ShareX.PhotoEditor.Core;
@@ -80,22 +81,27 @@ public static class ImageIO
             project.FilePath = path;
             return project;
         }
-        SKBitmap bitmap = DecodeImage(path) ?? throw new DocumentOpenException(string.Format(Strings.ImageIO_UnsupportedImage, Path.GetFileName(path)));
+        SKBitmap bitmap = DecodeImage(path, out float resolution) ?? throw new DocumentOpenException(string.Format(Strings.ImageIO_UnsupportedImage, Path.GetFileName(path)));
         using (bitmap)
         {
             PhotoDocument doc = FromBitmap(bitmap, Path.GetFileNameWithoutExtension(path));
+            if (resolution > 0) doc.Resolution = resolution;
             doc.FilePath = path;
             doc.Title = Path.GetFileName(path);
             return doc;
         }
     }
 
-    public static SKBitmap? DecodeImage(string path)
+    public static SKBitmap? DecodeImage(string path) => DecodeImage(path, out _);
+
+    /// <param name="resolution">Pixels per inch stored in the file, or 0 when the decoder does not report it.</param>
+    private static SKBitmap? DecodeImage(string path, out float resolution)
     {
+        resolution = 0;
         string extension = Path.GetExtension(path).ToLowerInvariant();
         if (extension is ".tif" or ".tiff")
         {
-            SKBitmap? tiff = DecodeWithSystemDrawing(path);
+            SKBitmap? tiff = DecodeWithSystem(path, out resolution);
             if (tiff != null) return tiff;
         }
         try
@@ -105,14 +111,15 @@ public static class ImageIO
         }
         catch (Exception)
         {
-            return DecodeWithSystemDrawing(path);
+            return DecodeWithSystem(path, out resolution);
         }
     }
 
-    /// <summary>Fallback decoder (GDI+) that also handles TIFF.</summary>
-    private static SKBitmap? DecodeWithSystemDrawing(string path)
+    /// <summary>Fallback decoder (GDI+ or ImageIO) that also handles TIFF.</summary>
+    private static SKBitmap? DecodeWithSystem(string path, out float resolution)
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        resolution = 0;
+#if WINDOWS
         try
         {
             using System.Drawing.Image image = System.Drawing.Image.FromFile(path);
@@ -125,6 +132,12 @@ public static class ImageIO
         {
             return null;
         }
+#else
+        if (!OperatingSystem.IsMacOS()) return null;
+        SKBitmap? bitmap = MacOSNative.DecodeImageFile(path, out double dpi);
+        resolution = (float)dpi;
+        return bitmap;
+#endif
     }
 
     /// <summary>Creates a single-layer document from a bitmap. Opaque images get a locked Background layer.</summary>
@@ -164,11 +177,12 @@ public static class ImageIO
             return;
         }
         using SKBitmap flat = Compositor.Flatten(doc);
-        SaveBitmap(flat, path, quality);
+        SaveBitmap(flat, path, quality, resolution: doc.Resolution);
     }
 
     /// <param name="lossless">Encodes WebP losslessly; <paramref name="quality"/> is then ignored.</param>
-    public static void SaveBitmap(SKBitmap bitmap, string path, int quality = 90, bool lossless = false)
+    /// <param name="resolution">Pixels per inch written to TIFF files on macOS.</param>
+    public static void SaveBitmap(SKBitmap bitmap, string path, int quality = 90, bool lossless = false, float resolution = 96)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
         string temp = path + ".tmp";
@@ -200,7 +214,7 @@ public static class ImageIO
                         bitmap.Save(stream, SKEncodedImageFormat.Gif);
                         break;
                     case ".tif" or ".tiff":
-                        SaveTiff(bitmap, stream);
+                        SaveTiff(bitmap, stream, resolution);
                         break;
                     default:
                         bitmap.Save(stream, SKEncodedImageFormat.Png);
@@ -215,14 +229,18 @@ public static class ImageIO
         }
     }
 
-    private static void SaveTiff(SKBitmap bitmap, Stream stream)
+    private static void SaveTiff(SKBitmap bitmap, Stream stream, float resolution)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException(Strings.ImageIO_TiffRequiresWindows);
+#if WINDOWS
         using MemoryStream png = new();
         bitmap.Save(png, SKEncodedImageFormat.Png);
         png.Position = 0;
         using System.Drawing.Image image = System.Drawing.Image.FromStream(png);
         image.Save(stream, System.Drawing.Imaging.ImageFormat.Tiff);
+#else
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException(Strings.ImageIO_TiffRequiresWindows);
+        MacOSNative.SaveTiff(bitmap, stream, resolution);
+#endif
     }
 
     public static SKBitmap FlattenOnto(SKBitmap bitmap, SKColor background)

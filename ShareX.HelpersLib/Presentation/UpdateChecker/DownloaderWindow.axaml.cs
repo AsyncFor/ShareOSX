@@ -134,6 +134,16 @@ public partial class DownloaderWindow : Window
     {
         if (Status != DownloaderWindowStatus.DownloadCompleted) return;
 
+#if MACOS
+        // Downloaded installers cannot be verified or run here; only the caller can handle the file.
+        if (VerifyInstallerSignature || InstallType != InstallType.Event)
+        {
+            DebugHelper.WriteLine($"Refusing to run downloaded installer: \"{DownloadLocation}\"");
+            ChangeStatus(Localization.Strings.DownloaderWindow_InvalidSignatureTitle);
+            ActionButton.IsEnabled = false;
+            return;
+        }
+#else
         if (VerifyInstallerSignature && !AuthenticodeSignatureVerifier.IsTrusted(DownloadLocation))
         {
             AvaloniaDialogResult result = MessageBox.Show(
@@ -151,6 +161,7 @@ public partial class DownloaderWindow : Window
                 return;
             }
         }
+#endif
 
         Status = DownloaderWindowStatus.InstallStarted;
         _result = DialogResult.OK;
@@ -294,6 +305,7 @@ public partial class DownloaderWindow : Window
             return;
         }
 
+#if WINDOWS
         try
         {
             using Process process = new();
@@ -318,5 +330,6 @@ public partial class DownloaderWindow : Window
         catch
         {
         }
+#endif
     }
 }

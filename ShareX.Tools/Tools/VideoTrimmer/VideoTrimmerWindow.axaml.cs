@@ -37,13 +37,13 @@ public partial class VideoTrimmerWindow : Window
 {
     private readonly VideoTrimmerViewModel _viewModel;
 
-    public VideoTrimmerWindow() : this("ffmpeg.exe") { }
+    public VideoTrimmerWindow() : this(ShareX.HelpersLib.FFmpegCLIManager.ExecutableName) { }
 
     public VideoTrimmerWindow(string ffmpegPath, string? inputFilePath = null, Action? playNotificationSound = null,
         Func<string?>? resolveFFmpegPath = null)
     {
         AvaloniaXamlLoader.Load(this);
-        _viewModel = new(ffmpegPath, this.FindControl<WindowsMediaPlayer>("Player")!, playNotificationSound, resolveFFmpegPath);
+        _viewModel = new(ffmpegPath, this.FindControl<NativeMediaPlayer>("Player")!, playNotificationSound, resolveFFmpegPath);
         DataContext = _viewModel;
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         _viewModel.SelectInputRequested = SelectInputAsync;

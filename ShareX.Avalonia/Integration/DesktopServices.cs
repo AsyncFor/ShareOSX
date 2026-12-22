@@ -28,6 +28,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using ShareX.AvaloniaUI.MacOS;
 using System.Runtime.InteropServices;
 
 namespace ShareX.AvaloniaUI.Integration;
@@ -102,6 +103,12 @@ public static class DesktopServices
 
     private static Screen? GetCursorScreen(Window window)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            // Points, which is what Avalonia's screens are measured in on macOS.
+            MacOSNative.GetCursorPosition(out double x, out double y);
+            return window.Screens.ScreenFromPoint(new PixelPoint((int)Math.Floor(x), (int)Math.Floor(y)));
+        }
         if (!OperatingSystem.IsWindows() || !GetCursorPos(out NativePoint point)) return null;
         return window.Screens.ScreenFromPoint(new PixelPoint(point.X, point.Y));
     }

@@ -11,12 +11,28 @@
     <Configurations>Release;Debug;Steam;MicrosoftStore;MicrosoftStoreDebug</Configurations>
     <Platforms>x64;ARM64</Platforms>
   </PropertyGroup>
+  <!--
+    macOS hosts build the macOS port. Pass -p:EnableWindowsTargeting=true to cross-compile the Windows application instead.
+  -->
+  <PropertyGroup>
+    <ShareXTargetOS Condition="'$(ShareXTargetOS)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$(EnableWindowsTargeting)' != 'true'">macos</ShareXTargetOS>
+    <ShareXTargetOS Condition="'$(ShareXTargetOS)' == ''">windows</ShareXTargetOS>
+    <ShareXRuntimePrefix>win</ShareXRuntimePrefix>
+    <ShareXTargetFramework>net11.0-windows</ShareXTargetFramework>
+    <ShareXWindowsSdkTargetFramework>net11.0-windows10.0.22621.0</ShareXWindowsSdkTargetFramework>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ShareXTargetOS)' == 'macos'">
+    <ShareXRuntimePrefix>osx</ShareXRuntimePrefix>
+    <ShareXTargetFramework>net11.0</ShareXTargetFramework>
+    <ShareXWindowsSdkTargetFramework>net11.0</ShareXWindowsSdkTargetFramework>
+    <DefineConstants>$(DefineConstants);MACOS</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)' == 'x64'">
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(ShareXRuntimePrefix)-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)' == 'ARM64'">
-    <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(ShareXRuntimePrefix)-arm64</RuntimeIdentifier>
     <PlatformTarget>ARM64</PlatformTarget>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Steam'">

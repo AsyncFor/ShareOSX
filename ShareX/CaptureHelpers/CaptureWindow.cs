@@ -49,12 +49,14 @@ namespace ShareX
         {
             WindowInfo windowInfo = new WindowInfo(WindowHandle);
 
+#if WINDOWS
             if (windowInfo.IsMinimized)
             {
                 windowInfo.Restore();
                 Thread.Sleep(250);
             }
 
+#endif
             if (!windowInfo.IsActive)
             {
                 windowInfo.Activate();

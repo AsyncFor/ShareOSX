@@ -38,6 +38,10 @@ public static class MouseHighlighterManager
 
     public static bool IsManuallyActive => _manualOptions != null;
     public static bool IsRecordingActive => _recordingSession != null;
+#if MACOS
+    /// <summary>Window server ids of the highlight overlays. Recordings have to include these ShareX windows.</summary>
+    public static IReadOnlyList<uint> OverlayWindowIds => _service?.OverlayWindowIds ?? [];
+#endif
     public static event Action? StateChanged;
 
     public static void ShowWindow(MouseHighlighterOptions options, Action? settingsChanged = null)

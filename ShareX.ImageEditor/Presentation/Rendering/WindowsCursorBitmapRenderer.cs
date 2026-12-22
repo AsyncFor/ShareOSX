@@ -76,9 +76,12 @@ namespace ShareX.ImageEditor.Presentation.Rendering
             [CursorType.WaitCursor] = 32514
         };
 
+        // Only Windows has system cursors to draw; elsewhere only the bundled images exist.
+        public static bool IsSupported(CursorType cursorType) => OperatingSystem.IsWindows() || BundledCursors.ContainsKey(cursorType);
+
         public static SKBitmap? CreateAnnotationBitmap(CursorType cursorType)
         {
-            if (!OperatingSystem.IsWindows() && !BundledCursors.ContainsKey(cursorType))
+            if (!IsSupported(cursorType))
             {
                 return null;
             }
@@ -97,7 +100,7 @@ namespace ShareX.ImageEditor.Presentation.Rendering
 
         public static Bitmap? GetPreviewBitmap(CursorType cursorType, int previewSize = 28)
         {
-            if (!OperatingSystem.IsWindows() && !BundledCursors.ContainsKey(cursorType))
+            if (!IsSupported(cursorType))
             {
                 return null;
             }

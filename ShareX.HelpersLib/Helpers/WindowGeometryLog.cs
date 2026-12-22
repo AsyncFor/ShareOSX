@@ -90,11 +90,7 @@ public static class WindowGeometryLog
     public static void Record(Window window, string source, Rectangle expectedBounds, Size imageSize = default,
         Func<IEnumerable<WindowGeometryCheck>>? checks = null, bool trackDpiChanges = false)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
+#if WINDOWS
         DateTime openedTime = DateTime.Now;
 
         Dispatcher.UIThread.Post(() =>
@@ -165,19 +161,26 @@ public static class WindowGeometryLog
                 DebugHelper.WriteException(e, "Failed to record the window geometry.");
             }
         }, DispatcherPriority.Background);
+#endif
     }
 
     /// <summary>The scale Windows uses for the window, from GetDpiForWindow; null where it is not available.</summary>
     public static double? GetWindowScaling(IntPtr handle)
     {
-        if (!OperatingSystem.IsWindows() || handle == IntPtr.Zero)
+#if WINDOWS
+        if (handle == IntPtr.Zero)
         {
             return null;
         }
 
         uint dpi = GetDpiForWindowSafe(handle);
         return dpi > 0 ? dpi / 96.0 : null;
+#else
+        return null;
+#endif
     }
+
+#if WINDOWS
 
     private static uint GetDpiForWindowSafe(IntPtr handle)
     {
@@ -226,6 +229,7 @@ public static class WindowGeometryLog
         public int X;
         public int Y;
     }
+#endif
 }
 
 public sealed class WindowGeometryEntry

@@ -114,6 +114,10 @@ public partial class AutoCaptureWindow : Window
 
     private void Start()
     {
+#if MACOS
+        if (!ScreenCapturePermission.Check()) return;
+
+#endif
         IsRunning = true;
         ExecuteText.Text = Strings.AutoCaptureWindow_Stop;
         ExecuteIcon.Icon = AppIcons.Stop;
@@ -152,6 +156,15 @@ public partial class AutoCaptureWindow : Window
             return;
         }
 
+#if MACOS
+        // The permission can be withdrawn while running: stop instead of failing on every tick.
+        if (!ScreenCapturePermission.Check())
+        {
+            Stop();
+            return;
+        }
+
+#endif
         if (_waitUploads && TaskManager.IsBusy)
         {
             _screenshotTimer.Interval = TimeSpan.FromSeconds(1);
@@ -208,6 +221,10 @@ public partial class AutoCaptureWindow : Window
 
     private async Task SelectRegionAsync()
     {
+#if MACOS
+        if (!ScreenCapturePermission.Check()) return;
+
+#endif
         var selection = await RegionCaptureTasks.GetRectangleRegionAsync(TaskSettings.CaptureSettings.RegionCaptureOptions);
         if (selection != null)
         {

@@ -26,11 +26,17 @@
 using SkiaSharp;
 using System;
 using System.Drawing;
-using System.Drawing.Printing;
 using Image = SkiaSharp.SKBitmap;
+#if WINDOWS
+using System.Drawing.Printing;
 using MessageBox = ShareX.AvaloniaUI.MessageBox;
 using MessageBoxButtons = ShareX.AvaloniaUI.MessageBoxButtons;
 using MessageBoxIcon = ShareX.AvaloniaUI.MessageBoxIcon;
+#else
+using ShareX.AvaloniaUI.Integration;
+using ShareX.AvaloniaUI.MacOS;
+using System.IO;
+#endif
 
 namespace ShareX.HelpersLib
 {
@@ -50,25 +56,32 @@ namespace ShareX.HelpersLib
             }
         }
 
+#if WINDOWS
         private PrintDocument printDocument;
         private PrintTextHelper printTextHelper;
+#endif
 
         public PrintHelper(Image image)
         {
             PrintType = PrintType.Image;
             Image = image;
+#if WINDOWS
             InitPrint();
+#endif
         }
 
         public PrintHelper(string text)
         {
             PrintType = PrintType.Text;
             Text = text;
+#if WINDOWS
             printTextHelper = new PrintTextHelper();
             printTextHelper.Text = Text;
             InitPrint();
+#endif
         }
 
+#if WINDOWS
         private void InitPrint()
         {
             if (OperatingSystem.IsWindows())
@@ -80,6 +93,10 @@ namespace ShareX.HelpersLib
         }
 
         public void Dispose() => printDocument?.Dispose();
+#else
+        // Nothing to release, but callers dispose the helper on every platform.
+        public void Dispose() { }
+#endif
 
         public void ShowPreview()
         {
@@ -88,13 +105,10 @@ namespace ShareX.HelpersLib
 
         internal (SKBitmap Bitmap, bool HasMore) RenderPreviewPage(int pageIndex)
         {
-            PageSettings pageSettings = printDocument?.PrinterSettings.IsValid == true ? printDocument.DefaultPageSettings : null;
-            Size size = pageSettings?.Bounds.Size ?? new Size(850, 1100);
+            (Size size, Rectangle margin) = GetPageLayout();
             if (PrintType == PrintType.Image) return (RenderImagePage(Image, size, Settings), false);
             PrintTextHelper renderer = new() { Text = Text, Font = Settings.TextFont };
             renderer.BeginPrint();
-            Margins margins = pageSettings?.Margins ?? new Margins(100, 100, 100, 100);
-            Rectangle margin = new(margins.Left, margins.Top, size.Width - margins.Left - margins.Right, size.Height - margins.Top - margins.Bottom);
             SKBitmap page = null;
             bool hasMore = false;
             for (int index = 0; index <= pageIndex; index++)
@@ -104,6 +118,17 @@ namespace ShareX.HelpersLib
                 if (!hasMore) break;
             }
             return (page, hasMore);
+        }
+
+#if WINDOWS
+        // Page size and margin bounds in hundredths of an inch.
+        private (Size Size, Rectangle Margin) GetPageLayout()
+        {
+            PageSettings pageSettings = printDocument?.PrinterSettings.IsValid == true ? printDocument.DefaultPageSettings : null;
+            Size size = pageSettings?.Bounds.Size ?? new Size(850, 1100);
+            Margins margins = pageSettings?.Margins ?? new Margins(100, 100, 100, 100);
+            Rectangle margin = new(margins.Left, margins.Top, size.Width - margins.Left - margins.Right, size.Height - margins.Top - margins.Bottom);
+            return (size, margin);
         }
 
         public void TryDefaultPrinterOverride()
@@ -168,6 +193,62 @@ namespace ShareX.HelpersLib
             using SKBitmap page = RenderImagePage(Image, args.PageBounds.Size, Settings);
             WindowsPrintInterop.DrawImage(args, page, args.PageBounds);
         }
+#else
+        // Page size and margin bounds in hundredths of an inch; macOS reports paper sizes in points.
+        private static (Size Size, Rectangle Margin) GetPageLayout()
+        {
+            Size size = DesktopServices.Run(() =>
+            {
+                MacOSNative.GetPaperSize(out double width, out double height);
+                return new Size((int)Math.Round(width / 0.72), (int)Math.Round(height / 0.72));
+            });
+            return (size, new Rectangle(100, 100, size.Width - 200, size.Height - 200));
+        }
+
+        public bool Print()
+        {
+            if (!Printable) return false;
+            byte[] pdf = CreatePdf();
+            string printerName = string.IsNullOrEmpty(Settings.DefaultPrinterOverride) ? null : Settings.DefaultPrinterOverride;
+            return DesktopServices.Run(() => MacOSNative.PrintPdf(pdf, "ShareX", printerName, Settings.ShowPrintDialog));
+        }
+
+        private byte[] CreatePdf()
+        {
+            (Size size, Rectangle margin) = GetPageLayout();
+            using MemoryStream stream = new();
+            using (SKDocument document = SKDocument.CreatePdf(stream))
+            {
+                if (PrintType == PrintType.Image)
+                {
+                    using SKBitmap page = RenderImagePage(Image, size, Settings);
+                    AddPage(document, page, size);
+                }
+                else
+                {
+                    PrintTextHelper renderer = new() { Text = Text, Font = Settings.TextFont };
+                    renderer.BeginPrint();
+                    bool hasMore;
+                    do
+                    {
+                        using SKBitmap page = renderer.RenderPage(size, margin, out hasMore);
+                        if (page != null) AddPage(document, page, size);
+                    }
+                    while (hasMore);
+                }
+                document.Close();
+            }
+            return stream.ToArray();
+        }
+
+        private static void AddPage(SKDocument document, SKBitmap page, Size size)
+        {
+            float width = size.Width * 0.72f, height = size.Height * 0.72f;
+            using SKCanvas canvas = document.BeginPage(width, height);
+            canvas.DrawBitmap(page, SKRect.Create(width, height));
+            document.EndPage();
+        }
+#endif
 
         internal static SKBitmap RenderImagePage(SKBitmap source, Size pageSize, PrintSettings settings)
         {

@@ -28,7 +28,6 @@ using SkiaSharp;
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Bitmap = SkiaSharp.SKBitmap;
 
@@ -109,8 +108,7 @@ namespace ShareX.ScreenCaptureLib
 
                     if (Options.AutoScrollTop)
                     {
-                        InputHelpers.SendKeyPress(VirtualKeyCode.HOME);
-                        NativeMethods.SendMessage(selectedWindow.Handle, (int)WindowsMessages.VSCROLL, (int)ScrollBarCommands.SB_TOP, 0);
+                        ScrollToTop();
 
                         await Task.Delay(Options.ScrollDelay);
                     }
@@ -129,27 +127,7 @@ namespace ShareX.ScreenCaptureLib
                             break;
                         }
 
-                        switch (Options.ScrollMethod)
-                        {
-                            case ScrollMethod.MouseWheel:
-                                InputHelpers.SendMouseWheel(-120 * Options.ScrollAmount);
-                                break;
-                            case ScrollMethod.DownArrow:
-                                for (int i = 0; i < Options.ScrollAmount; i++)
-                                {
-                                    InputHelpers.SendKeyPress(VirtualKeyCode.DOWN);
-                                }
-                                break;
-                            case ScrollMethod.PageDown:
-                                InputHelpers.SendKeyPress(VirtualKeyCode.NEXT);
-                                break;
-                            case ScrollMethod.ScrollMessage:
-                                for (int i = 0; i < Options.ScrollAmount; i++)
-                                {
-                                    NativeMethods.SendMessage(selectedWindow.Handle, (int)WindowsMessages.VSCROLL, (int)ScrollBarCommands.SB_LINEDOWN, 0);
-                                }
-                                break;
-                        }
+                        Scroll();
 
                         Stopwatch timer = Stopwatch.StartNew();
 
@@ -231,19 +209,76 @@ namespace ShareX.ScreenCaptureLib
             return selectedWindow != null;
         }
 
-        private bool IsScrollReachedBottom(IntPtr handle)
+#if WINDOWS
+        private void ScrollToTop()
         {
-            SCROLLINFO scrollInfo = new SCROLLINFO();
-            scrollInfo.cbSize = (uint)Marshal.SizeOf(scrollInfo);
-            scrollInfo.fMask = (uint)(ScrollInfoMask.SIF_RANGE | ScrollInfoMask.SIF_PAGE | ScrollInfoMask.SIF_TRACKPOS);
+            InputHelpers.SendKeyPress(VirtualKeyCode.HOME);
+            NativeMethods.SendMessage(selectedWindow.Handle, (int)WindowsMessages.VSCROLL, (int)ScrollBarCommands.SB_TOP, 0);
+        }
 
-            if (NativeMethods.GetScrollInfo(handle, (int)SBOrientation.SB_VERT, ref scrollInfo))
+        private void Scroll()
+        {
+            switch (Options.ScrollMethod)
             {
-                return scrollInfo.nMax == scrollInfo.nTrackPos + scrollInfo.nPage - 1;
+                case ScrollMethod.MouseWheel:
+                    InputHelpers.SendMouseWheel(-120 * Options.ScrollAmount);
+                    break;
+                case ScrollMethod.DownArrow:
+                    for (int i = 0; i < Options.ScrollAmount; i++)
+                    {
+                        InputHelpers.SendKeyPress(VirtualKeyCode.DOWN);
+                    }
+                    break;
+                case ScrollMethod.PageDown:
+                    InputHelpers.SendKeyPress(VirtualKeyCode.NEXT);
+                    break;
+                case ScrollMethod.ScrollMessage:
+                    for (int i = 0; i < Options.ScrollAmount; i++)
+                    {
+                        NativeMethods.SendMessage(selectedWindow.Handle, (int)WindowsMessages.VSCROLL, (int)ScrollBarCommands.SB_LINEDOWN, 0);
+                    }
+                    break;
+            }
+        }
+#else
+        private static void ScrollToTop()
+        {
+            InputManager inputManager = new InputManager();
+            inputManager.AddKeyPress(VirtualKeyCode.HOME);
+            SendInputs(inputManager);
+        }
+
+        private void Scroll()
+        {
+            InputManager inputManager = new InputManager();
+
+            switch (Options.ScrollMethod)
+            {
+                case ScrollMethod.MouseWheel:
+                    inputManager.AddMouseWheel(-120 * Options.ScrollAmount);
+                    break;
+                case ScrollMethod.DownArrow:
+                    for (int i = 0; i < Options.ScrollAmount; i++)
+                    {
+                        inputManager.AddKeyPress(VirtualKeyCode.DOWN);
+                    }
+                    break;
+                case ScrollMethod.PageDown:
+                    inputManager.AddKeyPress(VirtualKeyCode.NEXT);
+                    break;
             }
 
-            return CompareLastTwoImages();
+            SendInputs(inputManager);
         }
+
+        private static void SendInputs(InputManager inputManager)
+        {
+            if (!inputManager.SendInputs())
+            {
+                throw new UnauthorizedAccessException(Localization.Strings.ScrollingCaptureManager_Accessibility_permission_required);
+            }
+        }
+#endif
 
         private bool CompareLastTwoImages()
         {

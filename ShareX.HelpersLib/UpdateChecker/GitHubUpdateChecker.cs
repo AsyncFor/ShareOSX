@@ -49,6 +49,32 @@ namespace ShareX.HelpersLib
             Repo = repo;
         }
 
+#if MACOS
+        private static bool unsupportedLogged;
+
+        // Upstream releases only contain Windows builds, so there is never an asset which can be offered.
+        public override Task CheckUpdateAsync()
+        {
+            LogUnsupported();
+            Status = UpdateStatus.UpToDate;
+            return Task.CompletedTask;
+        }
+
+        public virtual Task<string> GetLatestDownloadURL(bool isBrowserDownloadURL)
+        {
+            LogUnsupported();
+            return Task.FromResult<string>(null);
+        }
+
+        private static void LogUnsupported()
+        {
+            if (!unsupportedLogged)
+            {
+                unsupportedLogged = true;
+                DebugHelper.WriteLine("Updates are not available on macOS: releases only contain Windows builds.");
+            }
+        }
+#else
         public override async Task CheckUpdateAsync()
         {
             try
@@ -87,6 +113,7 @@ namespace ShareX.HelpersLib
 
             return null;
         }
+#endif
 
         protected async Task<List<GitHubRelease>> GetReleases()
         {

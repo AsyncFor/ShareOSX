@@ -33,6 +33,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -45,7 +46,7 @@ namespace ShareX.Tools;
 public partial class VideoPlayerWindow : Window
 {
     private readonly VideoPlayerViewModel _viewModel;
-    private readonly WindowsMediaPlayer _player;
+    private readonly NativeMediaPlayer _player;
     private readonly Popup _controlsPopup;
     private readonly Border _controls;
     private readonly Border _viewport;
@@ -60,7 +61,7 @@ public partial class VideoPlayerWindow : Window
     public VideoPlayerWindow(string? inputFilePath)
     {
         AvaloniaXamlLoader.Load(this);
-        _player = this.FindControl<WindowsMediaPlayer>("Player")!;
+        _player = this.FindControl<NativeMediaPlayer>("Player")!;
         _viewModel = new(_player);
         _player.VideoClicked += OnVideoClicked;
         DataContext = _viewModel;
@@ -140,11 +141,11 @@ public partial class VideoPlayerWindow : Window
     private void UpdateControls()
     {
         if (_closed) return;
-        // Pointer events over the native video HWND do not reach Avalonia.
+        // Pointer events over the native video view do not reach Avalonia.
         if (NativeMethods.GetCursorPos(out POINT cursor))
         {
             PixelPoint pointer = new(cursor.X, cursor.Y);
-            if (pointer != _lastPointer && new Rect(_viewport.Bounds.Size).Contains(_viewport.PointToClient(pointer)))
+            if (pointer != _lastPointer && new Rect(_viewport.Bounds.Size).Contains(_viewport.PixelToClient(pointer)))
                 _lastInteraction = Environment.TickCount64;
             _lastPointer = pointer;
         }

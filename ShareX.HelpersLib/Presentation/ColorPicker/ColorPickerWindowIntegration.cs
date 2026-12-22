@@ -61,7 +61,9 @@ public static class ColorPickerWindowIntegration
         Func<PointInfo>? openScreenColorPicker = null,
         ScreenColorPickerOptions? screenColorPickerOptions = null)
     {
+#if WINDOWS
         NativeMethods.ReleaseCapture();
+#endif
         AvaloniaBootstrapper.EnsureInitialized();
 
         DrawingColor? result;
@@ -99,7 +101,9 @@ public static class ColorPickerWindowIntegration
     {
         try
         {
+#if WINDOWS
             NativeMethods.ReleaseCapture();
+#endif
             ColorPickerWindow window =
                 new(currentColor, options, screenColorPickerOptions, openScreenColorPicker);
             window.Closed += (_, _) => completed(window.SelectedColor);

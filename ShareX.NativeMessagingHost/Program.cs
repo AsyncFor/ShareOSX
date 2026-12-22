@@ -25,6 +25,9 @@
 
 using ShareX.HelpersLib;
 using System;
+#if !WINDOWS
+using System.Diagnostics;
+#endif
 using System.IO;
 using System.Text;
 using MessageBox = ShareX.AvaloniaUI.MessageBox;
@@ -49,11 +52,15 @@ namespace ShareX.NativeMessagingHost
                     {
                         host.Write(input);
 
-                        string filePath = FileHelpers.GetAbsolutePath("ShareX.exe");
                         string tempFilePath = FileHelpers.GetTempFilePath("json");
                         File.WriteAllText(tempFilePath, input, Encoding.UTF8);
+#if WINDOWS
+                        string filePath = FileHelpers.GetAbsolutePath("ShareX.exe");
                         string argument = $"-NativeMessagingInput \"{tempFilePath}\"";
                         NativeMethods.CreateProcess(filePath, argument, CreateProcessFlags.CREATE_BREAKAWAY_FROM_JOB);
+#else
+                        StartShareX(tempFilePath);
+#endif
                     }
                 }
                 catch (Exception e)
@@ -67,5 +74,22 @@ namespace ShareX.NativeMessagingHost
                     "ShareX NativeMessagingHost", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
+
+#if !WINDOWS
+        private static void StartShareX(string inputFilePath)
+        {
+            // Standard output carries the browser protocol, so ShareX must not inherit it or the other streams.
+            ProcessStartInfo startInfo = new ProcessStartInfo(FileHelpers.GetAbsolutePath("ShareX"))
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            startInfo.ArgumentList.Add("-NativeMessagingInput");
+            startInfo.ArgumentList.Add(inputFilePath);
+
+            using Process process = Process.Start(startInfo);
+        }
+#endif
     }
 }

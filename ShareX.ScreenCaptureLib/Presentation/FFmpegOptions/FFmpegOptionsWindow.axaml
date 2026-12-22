@@ -389,6 +389,16 @@
                                         </StackPanel>
                                     </StackPanel>
 
+                                    <StackPanel x:Name="VideoToolboxSettingsPanel" Spacing="8">
+                                        <TextBlock Classes="field-label" Text="{x:Static localization:Strings.FFmpegOptionsWindow_Target_bitrate}"/>
+                                        <NumericUpDown x:Name="VideoToolboxBitrateNumericUpDown"
+                                                       Classes="number"
+                                                       Minimum="100"
+                                                       Maximum="100000"
+                                                       Increment="100"
+                                                       FormatString="0"/>
+                                    </StackPanel>
+
                                     <StackPanel x:Name="GifSettingsPanel" Spacing="12">
                                         <StackPanel>
                                             <TextBlock Classes="field-label" Text="{x:Static localization:Strings.FFmpegOptionsWindow_Palette_mode}"/>

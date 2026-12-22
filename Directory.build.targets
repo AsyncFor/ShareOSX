@@ -1,4 +1,14 @@
 <Project>
+  <!-- MacOS folders hold the macOS counterparts of Windows code. ShareX.Avalonia compiles its own on every platform. -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-windows'))">
+    <Compile Remove="MacOS\**" />
+  </ItemGroup>
+  <!-- Lets the platform analyzer accept macOS APIs and report unguarded Windows ones. -->
+  <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>macos</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
   <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>

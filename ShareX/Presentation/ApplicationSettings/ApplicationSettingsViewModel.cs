@@ -78,7 +78,8 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public ObservableCollection<SettingsNavigationItem> NavigationItems { get; private set; } = [];
     public ObservableCollection<ClipboardFormatItem> ClipboardFormats { get; private set; } = [];
     public IReadOnlyList<LanguageOption> LanguageOptions { get; } = CreateLanguageOptions();
-    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } = CreateEnumOptions<HotkeyType>();
+    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } =
+        CreateEnumOptions<HotkeyType>().Where(x => x.Value.IsSupported()).ToArray();
     public IReadOnlyList<EnumOption<UpdateChannel>> UpdateChannelOptions { get; } = CreateEnumOptions<UpdateChannel>();
     public IReadOnlyList<EnumOption<TaskViewMode>> TaskViewModeOptions { get; } = CreateEnumOptions<TaskViewMode>();
     public IReadOnlyList<EnumOption<ImagePreviewVisibility>> ImagePreviewOptions { get; } = CreateEnumOptions<ImagePreviewVisibility>();
@@ -165,6 +166,17 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 #endif
         }
     }
+
+    public bool ShellIntegrationVisible => WindowsIntegrationVisible && IntegrationHelpers.IsShellIntegrationSupported;
+#if MACOS
+    public string TaskbarProgressText => Strings.ApplicationSettingsWindow_ShowProgressInDock;
+    public string SkipPrintDialogText => Strings.ApplicationSettingsWindow_DontShowPrintDialog;
+#else
+    public string TaskbarProgressText => Strings.ApplicationSettingsWindow_ShowProgressInTaskbarButton;
+    public string SkipPrintDialogText => Strings.ApplicationSettingsWindow_DontShowWindowsPrintDialog;
+#endif
+    public bool IsWindows => OperatingSystem.IsWindows();
+    public bool IsMacOS => OperatingSystem.IsMacOS();
 
     public bool SteamIntegrationVisible
     {
@@ -878,6 +890,12 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     {
         InvokeOnMainThread(() =>
         {
+#if MACOS
+            if (!ScreenCapturePermission.Check())
+            {
+                return;
+            }
+#endif
             using Image image = TaskHelpers.GetScreenshot().CaptureActiveMonitor();
             PrintWindowIntegration.Show(image, Settings.PrintSettings, true, owner);
         });
@@ -1059,7 +1077,11 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
     private void RefreshStartWithWindows()
     {
+#if MACOS
+        StartWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLogin;
+#else
         StartWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_Text;
+#endif
         StartWithWindowsEnabled = false;
 
         try
@@ -1070,7 +1092,11 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
             if (state == StartupState.DisabledByUser)
             {
+#if MACOS
+                StartWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLoginRequiresApproval;
+#else
                 StartWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text;
+#endif
             }
             else if (state == StartupState.DisabledByPolicy)
             {
@@ -1082,7 +1108,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
             }
             else
             {
-                StartWithWindowsEnabled = true;
+                StartWithWindowsEnabled = StartupManager.IsSupported;
             }
         }
         catch (Exception e)

@@ -24,10 +24,16 @@
 #endregion License Information (GPL v3)
 
 using ShareX.HelpersLib;
+using AvaloniaBitmap = Avalonia.Media.Imaging.Bitmap;
+#if WINDOWS
 using SkiaSharp;
 using System.Runtime.InteropServices;
-using AvaloniaBitmap = Avalonia.Media.Imaging.Bitmap;
 using ImageFormat = SkiaSharp.SKEncodedImageFormat;
+#else
+using Avalonia;
+using Avalonia.Platform;
+using ShareX.AvaloniaUI.MacOS;
+#endif
 
 namespace ShareX.Tools;
 
@@ -58,14 +64,38 @@ public sealed class InspectWindowListItem : IDisposable
 
 public static class InspectWindowService
 {
+#if WINDOWS
     private const uint GA_ROOT = 2;
     private static readonly string[] IgnoredClasses = ["Progman", "Button"];
+#endif
 
+#if WINDOWS
     public static IntPtr GetWindowAtPoint(int x, int y, bool topLevel)
     {
         IntPtr handle = WindowFromPoint(new POINT(x, y));
         return topLevel && handle != IntPtr.Zero ? GetAncestor(handle, GA_ROOT) : handle;
     }
+#else
+    // Child controls are not exposed by the window server, so both picking modes return a window.
+    // The picker overlays are above the normal window level, which EnumWindows leaves out.
+    public static IntPtr GetWindowAtPoint(int x, int y, bool topLevel)
+    {
+        IntPtr result = IntPtr.Zero;
+
+        NativeMethods.EnumWindows((handle, _) =>
+        {
+            if (!NativeMethods.GetWindowRect(handle).Contains(x, y))
+            {
+                return true;
+            }
+
+            result = handle;
+            return false;
+        }, IntPtr.Zero);
+
+        return result;
+    }
+#endif
 
     public static IReadOnlyList<InspectWindowListItem> GetVisibleWindows(IntPtr ignoredHandle)
     {
@@ -85,9 +115,20 @@ public static class InspectWindowService
                 string className = window.ClassName;
                 System.Drawing.Rectangle rectangle = window.Rectangle;
 
-                if (window.IsVisible && !window.IsCloaked && !string.IsNullOrWhiteSpace(title) &&
-                    rectangle.Width > 0 && rectangle.Height > 0 &&
-                    !IgnoredClasses.Contains(className, StringComparer.OrdinalIgnoreCase))
+#if WINDOWS
+                bool isListed = !window.IsCloaked && !IgnoredClasses.Contains(className, StringComparer.OrdinalIgnoreCase);
+#else
+                // Titles of other applications need Screen Recording permission; list application names until then.
+                if (string.IsNullOrWhiteSpace(title) && !MacOSNative.HasCaptureAccess())
+                {
+                    title = className;
+                }
+
+                bool isListed = true;
+#endif
+
+                if (isListed && window.IsVisible && !string.IsNullOrWhiteSpace(title) &&
+                    rectangle.Width > 0 && rectangle.Height > 0)
                 {
                     windows.Add(new InspectWindowListItem(
                         handle,
@@ -124,6 +165,7 @@ public static class InspectWindowService
         return handle == IntPtr.Zero ? null : GetWindowIcon(new WindowInfo(handle));
     }
 
+#if WINDOWS
     private static AvaloniaBitmap? GetWindowIcon(WindowInfo window)
     {
         try
@@ -145,10 +187,35 @@ public static class InspectWindowService
             return null;
         }
     }
+#else
+    private static AvaloniaBitmap? GetWindowIcon(WindowInfo window)
+    {
+        // Twice the 16 DIP display size, for high density displays.
+        const int size = 32;
+        byte[] pixels = new byte[size * size * 4];
+        int processId = window.ProcessId;
 
+        if (processId <= 0 || !MacOSNative.GetApplicationIcon(processId, pixels, size))
+        {
+            return null;
+        }
+
+        unsafe
+        {
+            fixed (byte* pointer = pixels)
+            {
+                return new AvaloniaBitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, (IntPtr)pointer,
+                    new PixelSize(size, size), new Vector(192, 192), size * 4);
+            }
+        }
+    }
+#endif
+
+#if WINDOWS
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(POINT point);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr handle, uint flags);
+#endif
 }

@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using SharpGen.Runtime;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -356,3 +358,4 @@ public interface INativeVideoSourceService
 {
     [PreserveSig] int GetService(ref Guid service, ref Guid iid, out nint result);
 }
+#endif

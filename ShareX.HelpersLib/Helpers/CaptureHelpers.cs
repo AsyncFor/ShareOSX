@@ -115,10 +115,16 @@ namespace ShareX.HelpersLib
 
         public static Color GetPixelColor(int x, int y)
         {
+#if WINDOWS
             IntPtr hdc = NativeMethods.GetDC(IntPtr.Zero);
             uint pixel = NativeMethods.GetPixel(hdc, x, y);
             NativeMethods.ReleaseDC(IntPtr.Zero, hdc);
             return Color.FromArgb((int)(pixel & 0x000000FF), (int)(pixel & 0x0000FF00) >> 8, (int)(pixel & 0x00FF0000) >> 16);
+#else
+            using SkiaSharp.SKBitmap pixel = MacOSScreenCapture.Capture(new Rectangle(x, y, 1, 1), false);
+            SkiaSharp.SKColor color = pixel.GetPixel(0, 0);
+            return Color.FromArgb(color.Red, color.Green, color.Blue);
+#endif
         }
 
         public static Color GetPixelColor(Point position)
@@ -289,6 +295,7 @@ namespace ShareX.HelpersLib
 
         public static Rectangle GetWindowRectangle(IntPtr handle)
         {
+#if WINDOWS
             Rectangle rect = Rectangle.Empty;
 
             if (NativeMethods.IsDWMEnabled() && NativeMethods.GetExtendedFrameBounds(handle, out Rectangle tempRect))
@@ -307,6 +314,9 @@ namespace ShareX.HelpersLib
             }
 
             return rect;
+#else
+            return NativeMethods.GetWindowRect(handle);
+#endif
         }
 
         public static Rectangle GetActiveWindowRectangle()

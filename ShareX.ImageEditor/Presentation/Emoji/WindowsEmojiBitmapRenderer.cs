@@ -139,7 +139,9 @@ public static class WindowsEmojiBitmapRenderer
             int rawCanvasSize = Math.Max(64, (int)Math.Ceiling(size * RawCanvasScale));
             float rawFontSize = Math.Max(24, size * RawFontScale);
 
-            using SKBitmap? rawBitmap = RenderWithDirect2D(glyph, rawCanvasSize, rawFontSize) ?? RenderWithSkiaFallback(glyph, rawCanvasSize);
+            using SKBitmap? rawBitmap = OperatingSystem.IsMacOS()
+                ? MacOSEmojiBitmapRenderer.Render(glyph, rawCanvasSize, rawFontSize)
+                : RenderWithDirect2D(glyph, rawCanvasSize, rawFontSize) ?? RenderWithSkiaFallback(glyph, rawCanvasSize);
             if (rawBitmap == null)
             {
                 return null;

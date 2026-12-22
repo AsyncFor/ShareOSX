@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 using System;
 using System.Threading.Tasks;
 using DialogResult = ShareX.AvaloniaUI.DialogResult;
@@ -63,3 +64,4 @@ namespace ShareX.HelpersLib
         }
     }
 }
+#endif

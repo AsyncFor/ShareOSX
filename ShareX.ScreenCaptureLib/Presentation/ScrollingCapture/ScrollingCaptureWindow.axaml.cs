@@ -72,7 +72,13 @@ public partial class ScrollingCaptureWindow : Window
 
         InitializeComponent();
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
+#if WINDOWS
         ScrollMethodInput.ItemsSource = Helpers.GetLocalizedEnumDescriptions<ScrollMethod>();
+#else
+        // macOS cannot send scroll messages to another application's window. It is the last method, so the other indices match.
+        ScrollMethodInput.ItemsSource = Helpers.GetLocalizedEnumDescriptions<ScrollMethod>()[..(int)ScrollMethod.ScrollMessage];
+        if (options.ScrollMethod == ScrollMethod.ScrollMessage) options.ScrollMethod = ScrollMethod.MouseWheel;
+#endif
         WindowState = Avalonia.Controls.WindowState.Minimized;
 
         Opened += OnOpened;
@@ -176,6 +182,15 @@ public partial class ScrollingCaptureWindow : Window
             SetStatus(status);
             _playNotificationSound?.Invoke();
         }
+#if MACOS
+        catch (UnauthorizedAccessException ex)
+        {
+            // The missing Accessibility permission is for the user to grant, so the stack trace is left out.
+            SetStatus(ScrollingCaptureStatus.Failed);
+            StatusText.Text = ex.Message;
+            ex.ShowError(false);
+        }
+#endif
         catch (Exception ex)
         {
             DebugHelper.WriteException(ex);

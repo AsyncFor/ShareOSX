@@ -29,6 +29,12 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using ShareX.AvaloniaUI.Integration;
+#if MACOS
+using Avalonia.Controls.Primitives;
+using Avalonia.Styling;
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 
@@ -45,6 +51,11 @@ public partial class MonitorTestWindow : Window
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         Opened += OnOpened;
         KeyDown += OnKeyDown;
+#if MACOS
+        // Native popup windows would open behind the overlay level, so draw them inside this window.
+        Styles.Add(new Style(x => x.OfType<Popup>()) { Setters = { new Setter(Popup.ShouldUseOverlayLayerProperty, true) } });
+        Styles.Add(new Style(x => x.OfType<Button>()) { Setters = { new Setter(ToolTip.ShouldUseOverlayLayerProperty, true) } });
+#endif
     }
 
     private void OnOpened(object? sender, EventArgs e)
@@ -52,15 +63,23 @@ public partial class MonitorTestWindow : Window
         Screen? screen = null;
         if (NativeMethods.GetCursorPos(out POINT cursorPosition))
         {
-            screen = Screens.ScreenFromPoint(new PixelPoint(cursorPosition.X, cursorPosition.Y));
+            screen = Screens.ScreenFromPixel(new PixelPoint(cursorPosition.X, cursorPosition.Y));
         }
         screen ??= Screens.Primary;
 
         if (screen != null)
         {
             Position = screen.Bounds.Position;
-            Width = screen.Bounds.Width / screen.Scaling;
-            Height = screen.Bounds.Height / screen.Scaling;
+            PixelRect bounds = screen.GetPixelBounds();
+            Width = bounds.Width / screen.GetPixelScaling();
+            Height = bounds.Height / screen.GetPixelScaling();
+#if MACOS
+            // macOS keeps ordinary windows below the menu bar, which the test has to cover too.
+            if (TryGetPlatformHandle() is { } handle)
+            {
+                MacOSNative.MakeOverlay(handle.Handle, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
+            }
+#endif
         }
 
         Activate();

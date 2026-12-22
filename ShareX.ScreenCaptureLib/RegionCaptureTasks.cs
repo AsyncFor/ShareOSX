@@ -147,7 +147,7 @@ public static class RegionCaptureTasks
         AvaloniaRegionCaptureRequest request = new AvaloniaRegionCaptureRequest
         {
             Screenshot = frozenScreenshot,
-            // Screen captures are opaque: WindowsImageInterop.Capture and HDR correction set alpha to 255.
+            // Screen captures are opaque: both platform captures and HDR correction leave alpha at 255.
             ScreenshotIsOpaque = true,
             ScreenBounds = screenBounds,
             RegionCaptureOptions = options,

@@ -64,7 +64,14 @@ namespace ShareX.ScreenCaptureLib
 
         private bool IsValidWindow(WindowInfo window)
         {
-            return window != null && window.IsVisible && !window.IsCloaked && !string.IsNullOrEmpty(window.Text) &&
+#if WINDOWS
+            if (window != null && window.IsCloaked)
+            {
+                return false;
+            }
+#endif
+
+            return window != null && window.IsVisible && !string.IsNullOrEmpty(window.Text) &&
                 IsClassNameAllowed(window) && window.Rectangle.IsValid();
         }
 

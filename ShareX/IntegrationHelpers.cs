@@ -33,8 +33,12 @@ using MessageBoxIcon = ShareX.AvaloniaUI.MessageBoxIcon;
 
 namespace ShareX
 {
-    public static class IntegrationHelpers
+    public static partial class IntegrationHelpers
     {
+        // Shell context menus, Send To and file associations. macOS declares document types in Info.plist instead.
+        public static bool IsShellIntegrationSupported => OperatingSystem.IsWindows();
+
+#if WINDOWS
         private static readonly string ApplicationPath = $"\"{Environment.ProcessPath}\"";
         private static readonly string FileIconPath = $"\"{FileHelpers.GetAbsolutePath("ShareX_File_Icon.ico")}\"";
 
@@ -424,6 +428,8 @@ namespace ShareX
         {
             return ShortcutHelpers.SetShortcut(create, Environment.SpecialFolder.SendTo, "ShareX", Environment.ProcessPath);
         }
+
+#endif
 
         public static bool CheckSteamShowInApp()
         {

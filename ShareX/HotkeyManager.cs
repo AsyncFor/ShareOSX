@@ -222,6 +222,7 @@ namespace ShareX
 
         public static List<HotkeySettings> GetDefaultHotkeyList()
         {
+#if WINDOWS
             return new List<HotkeySettings>
             {
                 new HotkeySettings(HotkeyType.RectangleRegion, InputKey.Control | InputKey.PrintScreen),
@@ -230,6 +231,17 @@ namespace ShareX
                 new HotkeySettings(HotkeyType.ScreenRecorder, InputKey.Shift | InputKey.PrintScreen),
                 new HotkeySettings(HotkeyType.ScreenRecorderGIF, InputKey.Control | InputKey.Shift | InputKey.PrintScreen)
             };
+#else
+            // Macs have no Print Screen key, and Cmd+Shift+3/4/5 belong to the system.
+            return new List<HotkeySettings>
+            {
+                new HotkeySettings(HotkeyType.RectangleRegion, InputKey.Control | InputKey.Shift | InputKey.D4),
+                new HotkeySettings(HotkeyType.PrintScreen, InputKey.Control | InputKey.Shift | InputKey.D3),
+                new HotkeySettings(HotkeyType.ActiveWindow, InputKey.Control | InputKey.Shift | InputKey.D2),
+                new HotkeySettings(HotkeyType.ScreenRecorder, InputKey.Control | InputKey.Shift | InputKey.D5),
+                new HotkeySettings(HotkeyType.ScreenRecorderGIF, InputKey.Control | InputKey.Shift | InputKey.D6)
+            };
+#endif
         }
     }
 }

@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 #nullable enable
 
 using System;
@@ -520,3 +521,4 @@ internal static class DisplayDiagnosticsNative
         public IntPtr LParam;
     }
 }
+#endif

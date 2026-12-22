@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 using Microsoft.Win32;
 using ShareX.HelpersLib;
 using System;
@@ -39,6 +40,8 @@ namespace ShareX
         private const int StartupTargetIndex = 0;
         private static readonly StartupTask packageTask = StartupTask.GetForCurrentPackageAsync().GetAwaiter().GetResult()[StartupTargetIndex];
 #endif
+
+        public static bool IsSupported => true;
 
         public static string StartupTargetPath
         {
@@ -106,3 +109,4 @@ namespace ShareX
         }
     }
 }
+#endif

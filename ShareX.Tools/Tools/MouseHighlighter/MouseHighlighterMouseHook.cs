@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 using ShareX.HelpersLib;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -172,3 +173,4 @@ internal sealed class MouseHighlighterMouseHook : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr DispatchMessage(ref NativeMessage message);
 }
+#endif

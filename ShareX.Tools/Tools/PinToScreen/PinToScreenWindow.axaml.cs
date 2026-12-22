@@ -30,8 +30,12 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using ShareX.AvaloniaUI.Input;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 
 namespace ShareX.Tools;
 
@@ -80,6 +84,11 @@ public partial class PinToScreenWindow : Window
         _toolbar = this.FindControl<Border>("Toolbar")!;
         _scaleText = this.FindControl<TextBlock>("ScaleText")!;
         _pinnedImage.Source = _bitmap;
+#if MACOS
+        // The window is rounded up to whole points; keep the spare pixel at the far edges so the image does not shift.
+        _imageBorder.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        _imageBorder.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+#endif
 
         Opened += OnOpened;
         Closed += (_, _) => _bitmap.Dispose();
@@ -100,7 +109,7 @@ public partial class PinToScreenWindow : Window
         PixelPoint anchor = _requestedLocation.HasValue
             ? new PixelPoint(_requestedLocation.Value.X, _requestedLocation.Value.Y)
             : new PixelPoint(workingArea.X + workingArea.Width / 2, workingArea.Y + workingArea.Height / 2);
-        double scaling = Screens.ScreenFromPoint(anchor)?.Scaling ?? RenderScaling;
+        double scaling = Screens.ScreenFromPixel(anchor)?.GetPixelScaling() ?? this.GetPixelScaling();
 
         ResizeWindow(keepCenter: false, scaling);
 
@@ -116,8 +125,21 @@ public partial class PinToScreenWindow : Window
             location = Helpers.GetPosition(Options.Placement, Options.PlacementOffset, workingArea, size);
         }
 
-        Position = new PixelPoint(location.X, location.Y);
+        this.SetPixelPosition(new PixelPoint(location.X, location.Y));
+#if MACOS
+        ApplyPinning();
+#endif
     }
+
+#if MACOS
+    private void ApplyPinning()
+    {
+        if (TryGetPlatformHandle() is { } handle)
+        {
+            MacOSNative.PinWindow(handle.Handle, Options.TopMost);
+        }
+    }
+#endif
 
     private void OnScalingChanged(object? sender, EventArgs e)
     {
@@ -144,11 +166,14 @@ public partial class PinToScreenWindow : Window
 
         if (resize && _opened)
         {
+#if MACOS
+            ApplyPinning();
+#endif
             ResizeWindow(Options.KeepCenterLocation);
         }
     }
 
-    private void ResizeWindow(bool keepCenter) => ResizeWindow(keepCenter, RenderScaling);
+    private void ResizeWindow(bool keepCenter) => ResizeWindow(keepCenter, this.GetPixelScaling());
 
     private void ResizeWindow(bool keepCenter, double scaling)
     {
@@ -158,7 +183,7 @@ public partial class PinToScreenWindow : Window
         }
 
         // Size every part in whole physical pixels and convert to DIPs, so layout rounding can't shift or blur the image.
-        PixelPoint previousPosition = Position;
+        PixelPoint previousPosition = this.GetPixelPosition();
         PixelSize previousSize = _windowPixelSize;
         PixelSize imageSize = GetDisplayedImagePixelSize(scaling);
         int borderSize = GetBorderPixels(scaling);
@@ -173,6 +198,11 @@ public partial class PinToScreenWindow : Window
 
         double width = windowSize.Width / scaling;
         double height = windowSize.Height / scaling;
+#if MACOS
+        // AppKit sizes windows in whole points.
+        width = Math.Ceiling(width);
+        height = Math.Ceiling(height);
+#endif
         Width = width;
         Height = height;
         MinWidth = width;
@@ -183,9 +213,9 @@ public partial class PinToScreenWindow : Window
 
         if (keepCenter && previousSize.Width > 0 && previousSize.Height > 0)
         {
-            Position = new PixelPoint(
+            this.SetPixelPosition(new PixelPoint(
                 previousPosition.X + (previousSize.Width - windowSize.Width) / 2,
-                previousPosition.Y + (previousSize.Height - windowSize.Height) / 2);
+                previousPosition.Y + (previousSize.Height - windowSize.Height) / 2));
         }
 
         _scaleText.Text = $"{_imageScale}%";

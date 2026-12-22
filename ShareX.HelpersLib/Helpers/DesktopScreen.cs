@@ -43,15 +43,20 @@ public sealed class DesktopScreen
 
     private DesktopScreen(Avalonia.Platform.Screen screen)
     {
-        Bounds = new Rectangle(screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
-        WorkingArea = new Rectangle(screen.WorkingArea.X, screen.WorkingArea.Y, screen.WorkingArea.Width, screen.WorkingArea.Height);
+        Avalonia.PixelRect bounds = screen.GetPixelBounds(), workingArea = screen.GetPixelWorkingArea();
+        Bounds = new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        WorkingArea = new Rectangle(workingArea.X, workingArea.Y, workingArea.Width, workingArea.Height);
         Primary = screen.IsPrimary;
         DeviceName = GetDeviceName(screen);
         DisplayName = screen.DisplayName;
     }
 
     public static string GetDeviceName(Avalonia.Platform.Screen screen) =>
+#if WINDOWS
         NativeMethods.GetMonitorDeviceName(screen.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+#else
+        null;
+#endif
 
     public static DesktopScreen[] AllScreens => DesktopServices.Run(() =>
         DesktopServices.GetWindow().Screens.All.Select(x => new DesktopScreen(x)).ToArray());
@@ -61,17 +66,16 @@ public sealed class DesktopScreen
     public static DesktopScreen FromPoint(Point point) => DesktopServices.Run(() =>
     {
         var screens = DesktopServices.GetWindow().Screens;
-        var screen = screens.ScreenFromPoint(new Avalonia.PixelPoint(point.X, point.Y)) ?? screens.Primary;
+        var screen = screens.ScreenFromPixel(new Avalonia.PixelPoint(point.X, point.Y)) ?? screens.Primary;
         return screen == null ? null : new DesktopScreen(screen);
     });
 
     public static DesktopScreen FromRectangle(Rectangle bounds) => DesktopServices.Run(() =>
     {
         var screens = DesktopServices.GetWindow().Screens;
-        var screen = screens.ScreenFromBounds(new Avalonia.PixelRect(bounds.X, bounds.Y, bounds.Width, bounds.Height)) ?? screens.Primary;
+        var screen = screens.ScreenFromPixels(new Avalonia.PixelRect(bounds.X, bounds.Y, bounds.Width, bounds.Height)) ?? screens.Primary;
         return screen == null ? null : new DesktopScreen(screen);
     });
 
-    public static DesktopScreen FromHandle(IntPtr handle) =>
-        OperatingSystem.IsWindows() ? FromRectangle(NativeMethods.GetWindowRect(handle)) : PrimaryScreen;
+    public static DesktopScreen FromHandle(IntPtr handle) => FromRectangle(NativeMethods.GetWindowRect(handle));
 }

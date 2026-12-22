@@ -48,8 +48,13 @@ internal static class PersonalPathManager
     {
         get
         {
+#if MACOS
+            // Nothing can be configured next to the executable, because the app bundle is signed.
+            return CurrentConfigFilePath;
+#else
             string relativePath = FileHelpers.GetAbsolutePath(ConfigFileName);
             return File.Exists(relativePath) ? relativePath : CurrentConfigFilePath;
+#endif
         }
     }
 
@@ -61,6 +66,8 @@ internal static class PersonalPathManager
             return;
         }
 
+#if !MACOS
+        // Portable mode keeps its files next to the executable, which is read-only inside an app bundle.
         if (ApplicationCommandLine.IsCommandPresent("portable", "p"))
         {
             StartupOptions.Portable = true;
@@ -73,14 +80,16 @@ internal static class PersonalPathManager
             CustomPersonalPath = AppPaths.PortablePersonalFolder;
             DetectionMethod = $"Portable file ({AppPaths.PortableCheckFilePath})";
         }
-        else if (!string.IsNullOrEmpty(SystemOptions.PersonalPath))
+        else
+#endif
+        if (!string.IsNullOrEmpty(SystemOptions.PersonalPath))
         {
             CustomPersonalPath = SystemOptions.PersonalPath;
             DetectionMethod = "Registry";
         }
         else
         {
-#if !MicrosoftStore
+#if !MicrosoftStore && !MACOS
             MigrateConfig();
 #endif
             string configuredPath = ReadConfig();
@@ -164,11 +173,13 @@ internal static class PersonalPathManager
 
             message.AppendLine();
 
+#if !MACOS
             if (FileHelpers.IsAccessBlocked(exception))
             {
                 message.AppendLine(Strings.YourAntiVirusSoftwareOrTheControlledFolderAccessFeatureInWindowsCouldBeBlockingShareX);
                 message.AppendLine();
             }
+#endif
 
             message.Append(exception);
             MessageBox.Show(message.ToString(), $"{ApplicationInfo.Name} - {Strings.Error}",

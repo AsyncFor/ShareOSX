@@ -2162,6 +2162,26 @@ namespace ShareX.Localization {
                 return ResourceManager.GetString("ApplicationSettingsWindow_AdvancedApplication", resourceCulture);
             }
         }
+        public static string ApplicationSettingsWindow_StartAtLogin {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_StartAtLogin", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_StartAtLoginRequiresApproval {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_StartAtLoginRequiresApproval", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_ShowProgressInDock {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_ShowProgressInDock", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_DontShowPrintDialog {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_DontShowPrintDialog", resourceCulture);
+            }
+        }
         public static string ApplicationSettingsWindow_AdvancedHotkeys {
             get {
                 return ResourceManager.GetString("ApplicationSettingsWindow_AdvancedHotkeys", resourceCulture);
@@ -5438,6 +5458,11 @@ namespace ShareX.Localization {
         public static string Error {
             get {
                 return ResourceManager.GetString("Error", resourceCulture);
+            }
+        }
+        public static string ScreenCapturePermission_Required {
+            get {
+                return ResourceManager.GetString("ScreenCapturePermission_Required", resourceCulture);
             }
         }
         public static string ScreenColorPicker {

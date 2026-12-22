@@ -112,6 +112,10 @@ internal static class Program
         LanguageHelper.ChangeLanguage(ApplicationState.Settings.Language);
         CleanupManager.CleanupAsync();
 
+        // Raised by macOS. Subscribed before the application runs, because opening a file can also start ShareX.
+        AvaloniaBootstrapper.QuitRequested += ApplicationLifecycle.ForceClose;
+        AvaloniaBootstrapper.FilesOpened += MainWindowIntegration.OpenFiles;
+
         DebugHelper.WriteLine("Avalonia application starting.");
         AvaloniaBootstrapper.Run();
 

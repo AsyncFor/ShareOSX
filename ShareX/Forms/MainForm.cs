@@ -33,7 +33,7 @@ using System.Threading.Tasks;
 namespace ShareX;
 
 /// <summary>
-/// Coordinates the Windows hotkey host and desktop notification-area icon.
+/// Coordinates the platform hotkey host and tray icon.
 /// Avalonia owns the application lifetime and all visible windows.
 /// </summary>
 internal sealed class MainForm
@@ -44,8 +44,12 @@ internal sealed class MainForm
 
     public MainForm()
     {
+#if WINDOWS
         _hotkeyHost = new WindowsHotkeyHost();
         _hotkeyHost.NativeMessageReceived += OnNativeMessage;
+#else
+        _hotkeyHost = new MacOSHotkeyHost();
+#endif
         _hotkeyHost.Closed += OnHostClosed;
 
         ApplyIconSetting();
@@ -97,6 +101,7 @@ internal sealed class MainForm
 
     internal void ExitApplication() => _hotkeyHost.Close();
 
+#if WINDOWS
     private void OnNativeMessage(object? sender, NativeWindowMessageEventArgs m)
     {
         if (m.Message == (int)WindowsMessages.QUERYENDSESSION)
@@ -121,6 +126,7 @@ internal sealed class MainForm
             m.Handled = true;
         }
     }
+#endif
 
     private void OnHostClosed(object? sender, EventArgs e)
     {

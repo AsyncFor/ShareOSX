@@ -45,14 +45,16 @@ public sealed partial class BackgroundRemoverViewModel : ViewModelBase, IDisposa
     {
         ModelsFolder = modelsFolder;
         _options = options;
-        SelectedDevice = Enum.IsDefined(options.SelectedDevice) ? options.SelectedDevice : BackgroundRemovalDevice.Auto;
-        _options.SelectedDevice = SelectedDevice;
+        BackgroundRemovalDevice savedDevice = Enum.IsDefined(options.SelectedDevice) ? options.SelectedDevice : BackgroundRemovalDevice.Auto;
+        SelectedDevice = AvailableDevices.Contains(savedDevice) ? savedDevice : BackgroundRemovalDevice.CPU;
+        // Assigned after SelectedDevice so that the CPU fallback does not replace the saved choice.
+        _options.SelectedDevice = savedDevice;
         RefreshModels();
     }
 
     public ObservableCollection<BackgroundRemovalModel> AvailableModels { get; } = [];
 
-    public IReadOnlyList<BackgroundRemovalDevice> AvailableDevices { get; } = Enum.GetValues<BackgroundRemovalDevice>();
+    public IReadOnlyList<BackgroundRemovalDevice> AvailableDevices { get; } = BackgroundRemovalService.SupportedDevices;
 
     public string? ModelsFolder { get; }
 

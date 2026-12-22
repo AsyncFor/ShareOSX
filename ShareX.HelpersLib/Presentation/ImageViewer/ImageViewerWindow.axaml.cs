@@ -32,6 +32,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using System;
 using System.Collections.Generic;
@@ -83,7 +84,7 @@ public partial class ImageViewerWindow : Window
         _viewModel.ImageReplaced += (_, _) => _previewTransform.Matrix = Matrix.Identity;
         System.Drawing.Rectangle activeScreen = CaptureHelpers.GetActiveScreenBounds();
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Position = new PixelPoint(activeScreen.X, activeScreen.Y);
+        this.SetPixelPosition(new PixelPoint(activeScreen.X, activeScreen.Y));
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         Title = Localization.Strings.ImageViewerWindow_Title;
         KeyDown += OnKeyDown;

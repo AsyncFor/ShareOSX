@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using ShareX.HelpersLib;
 using SkiaSharp;
 using System;
@@ -672,3 +674,4 @@ namespace ShareX.ScreenCaptureLib
         private static extern int DwmFlush();
     }
 }
+#endif

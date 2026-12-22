@@ -28,6 +28,9 @@ using CommunityToolkit.Mvvm.Input;
 using ShareX.HelpersLib;
 using System.Collections.ObjectModel;
 using System.Drawing;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using AvaloniaBitmap = Avalonia.Media.Imaging.Bitmap;
 
 namespace ShareX.Tools;
@@ -81,6 +84,13 @@ public sealed partial class InspectWindowViewModel : ViewModelBase, IDisposable
 
     public void SetIgnoredWindowHandle(IntPtr handle)
     {
+#if MACOS
+        // Avalonia hands out the NSWindow, but the window list identifies windows by their window server id.
+        if (handle != IntPtr.Zero)
+        {
+            handle = (IntPtr)MacOSNative.GetWindowNumber(handle);
+        }
+#endif
         _ignoredWindowHandle = handle;
         ReloadWindowList();
     }
@@ -93,7 +103,9 @@ public sealed partial class InspectWindowViewModel : ViewModelBase, IDisposable
         }
 
         _selectedWindow = new WindowInfo(handle);
+#if WINDOWS
         IsTopLevelWindow = isTopLevelWindow;
+#endif
         SelectedListItem = null;
         UpdateWindowInfo();
     }
@@ -135,6 +147,7 @@ public sealed partial class InspectWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+#if WINDOWS
     partial void OnIsTopMostChanged(bool value)
     {
         if (_updating || !IsTopLevelWindow || _selectedWindow == null)
@@ -170,6 +183,7 @@ public sealed partial class InspectWindowViewModel : ViewModelBase, IDisposable
             ToolsDiagnostics.ReportWarning(nameof(InspectWindowViewModel), "Failed to change window opacity.", ex);
         }
     }
+#endif
 
     private void UpdateWindowInfo()
     {
@@ -184,41 +198,56 @@ public sealed partial class InspectWindowViewModel : ViewModelBase, IDisposable
         {
             IntPtr handle = _selectedWindow.Handle;
             string title = TryGet(() => _selectedWindow.Text);
+#if WINDOWS
             string className = TryGet(() => _selectedWindow.ClassName);
+#endif
             string processName = TryGet(() => _selectedWindow.ProcessName);
             string processFileName = TryGet(() => _selectedWindow.ProcessFileName);
             string processId = TryGet(() => _selectedWindow.ProcessId.ToString());
             Rectangle windowRectangle = TryGet(() => _selectedWindow.Rectangle, Rectangle.Empty);
+#if WINDOWS
             Rectangle clientRectangle = TryGet(() => _selectedWindow.ClientRectangle, Rectangle.Empty);
             string styles = TryGet(() => _selectedWindow.Style.ToString().Replace(", ", Environment.NewLine));
             string extendedStyles = TryGet(() => _selectedWindow.ExStyle.ToString().Replace(", ", Environment.NewLine));
+#endif
 
             SelectedTitle = string.IsNullOrWhiteSpace(title) ? Localization.Strings.InspectWindowViewModel_Untitled_window : title;
+#if WINDOWS
             SelectedSubtitle = string.IsNullOrWhiteSpace(processName)
                 ? className
                 : string.IsNullOrWhiteSpace(className) ? processName : $"{processName}  |  {className}";
             SelectedType = IsTopLevelWindow ? Localization.Strings.InspectWindowViewModel_Window : Localization.Strings.InspectWindowViewModel_Control;
+#else
+            SelectedSubtitle = processName;
+            SelectedType = Localization.Strings.InspectWindowViewModel_Window;
+#endif
             ReplaceSelectedIcon(InspectWindowService.GetWindowIcon(handle));
             Details =
             [
                 new(Localization.Strings.InspectWindowViewModel_Window_handle, $"0x{handle.ToInt64():X8}"),
                 new(Localization.Strings.InspectWindowViewModel_Window_title, title),
+#if WINDOWS
                 new(Localization.Strings.InspectWindowViewModel_Class_name, className),
+#endif
                 new(Localization.Strings.InspectWindowViewModel_Process_name, processName),
                 new(Localization.Strings.InspectWindowViewModel_Process_file_name, processFileName),
                 new(Localization.Strings.InspectWindowViewModel_Process_identifier, processId),
                 new(Localization.Strings.InspectWindowViewModel_Window_rectangle, FormatRectangle(windowRectangle)),
+#if WINDOWS
                 new(Localization.Strings.InspectWindowViewModel_Client_rectangle, FormatRectangle(clientRectangle)),
                 new(Localization.Strings.InspectWindowViewModel_Window_styles, styles, true),
                 new(Localization.Strings.InspectWindowViewModel_Extended_window_styles, extendedStyles, true)
+#endif
             ];
 
+#if WINDOWS
             if (IsTopLevelWindow)
             {
                 IsTopMost = TryGet(() => _selectedWindow.TopMost, false);
                 byte opacity = TryGet(() => _selectedWindow.Opacity, (byte)255);
                 Opacity = Math.Round(opacity / 255d * 100d);
             }
+#endif
 
             HasSelection = true;
         }

@@ -40,12 +40,16 @@ namespace ShareX
 
         public static void UpdateSystemOptions()
         {
+            // Policies are read from the Windows registry; other platforms keep the defaults.
+#if WINDOWS
             DisableUpdateCheck = GetSystemOptionBoolean("DisableUpdateCheck");
             DisableUpload = GetSystemOptionBoolean("DisableUpload");
             DisableLogging = GetSystemOptionBoolean("DisableLogging");
             PersonalPath = GetSystemOptionString("PersonalPath");
+#endif
         }
 
+#if WINDOWS
         private static bool GetSystemOptionBoolean(string name)
         {
             object value = RegistryHelpers.GetValue(RegistryPath, name, RegistryHive.LocalMachine);
@@ -88,5 +92,6 @@ namespace ShareX
 
             return value;
         }
+#endif
     }
 }

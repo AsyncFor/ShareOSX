@@ -27,7 +27,9 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using SkiaSharp;
 using System.Diagnostics;
+#if WINDOWS
 using Vortice.DXGI;
+#endif
 
 namespace ShareX.Tools;
 
@@ -77,7 +79,15 @@ public sealed class BackgroundRemovalService : IDisposable
 {
     private static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
     private static readonly float[] StandardDeviation = [0.229f, 0.224f, 0.225f];
+#if WINDOWS
     private static readonly Lazy<DirectMLAdapter> PreferredDirectMLAdapter = new(FindPreferredDirectMLAdapter);
+
+    public static IReadOnlyList<BackgroundRemovalDevice> SupportedDevices { get; } = Enum.GetValues<BackgroundRemovalDevice>();
+#else
+    // macOS runs the models on the CPU only, so there is no GPU to choose.
+    public static IReadOnlyList<BackgroundRemovalDevice> SupportedDevices { get; } = [BackgroundRemovalDevice.Auto, BackgroundRemovalDevice.CPU];
+#endif
+
     private readonly Lock _sessionLock = new();
     private SessionCacheKey? _sessionKey;
     private InferenceSession? _session;
@@ -132,6 +142,7 @@ public sealed class BackgroundRemovalService : IDisposable
         return new SessionLookupResult(_session, false, _executionDevice);
     }
 
+#if WINDOWS
     private static SessionCreationResult CreateSession(string modelPath, BackgroundRemovalDevice device)
     {
         if (device == BackgroundRemovalDevice.CPU)
@@ -167,6 +178,17 @@ public sealed class BackgroundRemovalService : IDisposable
         sessionOptions.AppendExecutionProvider_DML(adapter.DeviceId);
         return new SessionCreationResult(new InferenceSession(modelPath, sessionOptions), adapter.Name);
     }
+#else
+    private static SessionCreationResult CreateSession(string modelPath, BackgroundRemovalDevice device)
+    {
+        if (device == BackgroundRemovalDevice.GPU)
+        {
+            throw new PlatformNotSupportedException("Background removal on the GPU is not supported on macOS.");
+        }
+
+        return new SessionCreationResult(new InferenceSession(modelPath), "CPU");
+    }
+#endif
 
     private static BackgroundRemovalResult RunModel(SKBitmap source, SessionLookupResult sessionResult, long sessionSetupMilliseconds)
     {
@@ -212,6 +234,7 @@ public sealed class BackgroundRemovalService : IDisposable
             phaseStopwatch.ElapsedMilliseconds);
     }
 
+#if WINDOWS
     private static DirectMLAdapter FindPreferredDirectMLAdapter()
     {
         try
@@ -251,6 +274,7 @@ public sealed class BackgroundRemovalService : IDisposable
             return new DirectMLAdapter(0, "GPU 0");
         }
     }
+#endif
 
     public void Dispose()
     {
@@ -273,7 +297,9 @@ public sealed class BackgroundRemovalService : IDisposable
 
     private readonly record struct SessionCreationResult(InferenceSession Session, string ExecutionDevice);
 
+#if WINDOWS
     private readonly record struct DirectMLAdapter(int DeviceId, string Name);
+#endif
 
     private readonly record struct SessionCacheKey(
         string ModelPath,

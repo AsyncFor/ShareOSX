@@ -38,7 +38,12 @@ internal static class AppPaths
     internal const string LogsFolderName = "Logs";
 
     internal static readonly string DefaultPersonalFolder =
+#if MACOS
+        // MyDocuments is empty when the folder cannot be found, which would leave a relative path.
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", ApplicationInfo.Name);
+#else
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), ApplicationInfo.Name);
+#endif
     internal static readonly string PortablePersonalFolder = FileHelpers.GetAbsolutePath(ApplicationInfo.Name);
     internal static readonly string PortableCheckFilePath = FileHelpers.GetAbsolutePath("Portable");
     internal static readonly string SteamInAppFilePath = FileHelpers.GetAbsolutePath("Steam");
@@ -73,6 +78,10 @@ internal static class AppPaths
             {
                 string primaryPath = settings.CustomScreenshotsPath;
                 string fallbackPath = settings.CustomScreenshotsPath2;
+#if MACOS
+                primaryPath = DiscardWindowsPath(primaryPath);
+                fallbackPath = DiscardWindowsPath(fallbackPath);
+#endif
 
                 if (!string.IsNullOrEmpty(primaryPath))
                 {
@@ -97,6 +106,12 @@ internal static class AppPaths
         }
     }
 
+#if MACOS
+    // Drive and UNC paths come from imported Windows settings and do not name any folder here.
+    private static string DiscardWindowsPath(string path) =>
+        path is [_, ':', ..] or ['\\', '\\', ..] ? "" : path;
+
+#endif
     internal static string ImageEffectsFolder => Path.Combine(PersonalFolder, "ImageEffects");
     internal static string ModelsFolder => Path.Combine(PersonalFolder, "Models");
 }

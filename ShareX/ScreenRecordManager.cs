@@ -484,6 +484,9 @@ namespace ShareX
             while (true)
             {
                 bool completed = false;
+#if MACOS
+                System.Collections.Generic.List<uint> highlighterWindows = [];
+#endif
                 NativeRecordingOptions options = new()
                 {
                     OutputPath = recordingPath,
@@ -492,7 +495,9 @@ namespace ShareX
                     FramesPerSecond = isGif ? settings.CaptureSettings.GIFFPS : settings.CaptureSettings.ScreenRecordFPS,
                     VideoBitrate = settings.CaptureSettings.ScreenRecordVideoBitrate * 1000,
                     CaptureSystemAudio = !isGif && settings.CaptureSettings.ScreenRecordSystemAudio,
+#if WINDOWS
                     SystemAudioDeviceId = settings.CaptureSettings.ScreenRecordSystemAudioDeviceId,
+#endif
                     SystemAudioGain = settings.CaptureSettings.ScreenRecordSystemAudioGain,
                     CaptureMicrophone = !isGif && settings.CaptureSettings.ScreenRecordMicrophone,
                     MicrophoneDeviceId = settings.CaptureSettings.ScreenRecordMicrophoneDeviceId,
@@ -505,9 +510,15 @@ namespace ShareX
                     CameraShape = settings.CaptureSettings.ScreenRecordCameraShape,
                     CameraWidthPercent = settings.CaptureSettings.ScreenRecordCameraWidthPercent,
                     CameraMargin = settings.CaptureSettings.ScreenRecordCameraMargin,
+#if WINDOWS
                     RequireHardwareEncoder = settings.CaptureSettings.ScreenRecordRequireHardwareEncoder,
-                    IncludeCursor = settings.CaptureSettings.ScreenRecordShowCursor,
                     HdrToneMapping = settings.CaptureSettings.ScreenRecordHDRToneMapping,
+#else
+                    RequireHardwareEncoder = false,
+                    // Filled once the highlighter is running, and read when the recording starts.
+                    IncludedWindowIds = highlighterWindows,
+#endif
+                    IncludeCursor = settings.CaptureSettings.ScreenRecordShowCursor,
                     Duration = settings.CaptureSettings.ScreenRecordFixedDuration ? TimeSpan.FromSeconds(settings.CaptureSettings.ScreenRecordDuration) : TimeSpan.Zero
                 };
                 nativeRecorder = CreateNativeRecorder(options);
@@ -542,6 +553,13 @@ namespace ShareX
                         {
                             if (progress == 0) highlighter?.Dispose();
                         };
+#if MACOS
+                        if (highlighter != null)
+                        {
+                            highlighterWindows.AddRange(await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                                () => MouseHighlighterManager.OverlayWindowIds));
+                        }
+#endif
                         await nativeRecorder.StartAsync();
                         if (recordForm.Status == ScreenRecordingStatus.Aborted || recordForm.RestartRequested)
                             nativeRecorder.RequestAbort();

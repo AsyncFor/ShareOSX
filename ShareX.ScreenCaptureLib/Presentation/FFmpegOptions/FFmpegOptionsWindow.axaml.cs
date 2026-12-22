@@ -34,6 +34,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+#if MACOS
+using System.Text.RegularExpressions;
+#endif
 using System.Threading.Tasks;
 
 namespace ShareX.ScreenCaptureLib;
@@ -41,6 +44,18 @@ namespace ShareX.ScreenCaptureLib;
 public partial class FFmpegOptionsWindow : Window
 {
     private const string RecorderDevicesUrl = "https://github.com/ShareX/RecorderDevices/releases/tag/v0.12.10";
+
+    // Hardware encoders are listed only on the platform that has them.
+    private static readonly FFmpegVideoCodec[] VideoCodecs = Enum.GetValues<FFmpegVideoCodec>()
+        .Where(codec => codec is not (
+#if MACOS
+            FFmpegVideoCodec.h264_nvenc or FFmpegVideoCodec.hevc_nvenc or FFmpegVideoCodec.h264_amf or
+            FFmpegVideoCodec.hevc_amf or FFmpegVideoCodec.h264_qsv or FFmpegVideoCodec.hevc_qsv
+#else
+            FFmpegVideoCodec.h264_videotoolbox or FFmpegVideoCodec.hevc_videotoolbox
+#endif
+        ))
+        .ToArray();
 
     private bool _settingsLoaded;
     private bool _updatingCommandPreview;
@@ -67,7 +82,7 @@ public partial class FFmpegOptionsWindow : Window
         PopulateLists();
         WireEvents();
 
-#if MicrosoftStore
+#if MicrosoftStore || MACOS
         DownloadRecorderDevicesButton.IsVisible = false;
 #endif
 
@@ -78,7 +93,7 @@ public partial class FFmpegOptionsWindow : Window
 
     private void PopulateLists()
     {
-        VideoCodecComboBox.ItemsSource = Helpers.GetEnumDescriptions<FFmpegVideoCodec>();
+        VideoCodecComboBox.ItemsSource = VideoCodecs.Select(codec => codec.GetDescription()).ToArray();
         AudioCodecComboBox.ItemsSource = Helpers.GetEnumDescriptions<FFmpegAudioCodec>();
         X264PresetComboBox.ItemsSource = new[]
         {
@@ -184,7 +199,7 @@ public partial class FFmpegOptionsWindow : Window
         VideoCodecComboBox.SelectionChanged += (_, _) =>
         {
             if (!_settingsLoaded || VideoCodecComboBox.SelectedIndex < 0) return;
-            Options.FFmpeg.VideoCodec = (FFmpegVideoCodec)VideoCodecComboBox.SelectedIndex;
+            Options.FFmpeg.VideoCodec = VideoCodecs[VideoCodecComboBox.SelectedIndex];
             UpdateUI();
         };
         AudioCodecComboBox.SelectionChanged += (_, _) =>
@@ -261,6 +276,8 @@ public partial class FFmpegOptionsWindow : Window
         };
         QsvBitrateNumericUpDown.ValueChanged += (_, _) => SetNumeric(value => Options.FFmpeg.QSV_Bitrate = value, QsvBitrateNumericUpDown);
 
+        VideoToolboxBitrateNumericUpDown.ValueChanged += (_, _) => SetNumeric(value => Options.FFmpeg.VideoToolbox_Bitrate = value, VideoToolboxBitrateNumericUpDown);
+
         AacBitrateComboBox.SelectionChanged += (_, _) => SetSelectedNumber(value => Options.FFmpeg.AAC_Bitrate = value, AacBitrateComboBox);
         OpusBitrateComboBox.SelectionChanged += (_, _) => SetSelectedNumber(value => Options.FFmpeg.Opus_Bitrate = value, OpusBitrateComboBox);
         VorbisQualityComboBox.SelectionChanged += (_, _) => SetSelectedNumber(value => Options.FFmpeg.Vorbis_QScale = value, VorbisQualityComboBox);
@@ -319,7 +336,7 @@ public partial class FFmpegOptionsWindow : Window
         UseCustomPathCheckBox.IsChecked = ffmpeg.OverrideCLIPath;
         FFmpegPathTextBox.Text = ffmpeg.CLIPath;
 
-        VideoCodecComboBox.SelectedIndex = (int)ffmpeg.VideoCodec;
+        VideoCodecComboBox.SelectedIndex = Array.IndexOf(VideoCodecs, ffmpeg.VideoCodec);
         AudioCodecComboBox.SelectedIndex = (int)ffmpeg.AudioCodec;
 
         X264CrfNumericUpDown.Value = ffmpeg.x264_CRF;
@@ -343,6 +360,7 @@ public partial class FFmpegOptionsWindow : Window
 
         QsvPresetComboBox.SelectedIndex = (int)ffmpeg.QSV_Preset;
         QsvBitrateNumericUpDown.Value = ffmpeg.QSV_Bitrate;
+        VideoToolboxBitrateNumericUpDown.Value = ffmpeg.VideoToolbox_Bitrate;
 
         SelectNumberOrDefault(AacBitrateComboBox, ffmpeg.AAC_Bitrate, 128);
         SelectNumberOrDefault(OpusBitrateComboBox, ffmpeg.Opus_Bitrate, 128);
@@ -363,7 +381,12 @@ public partial class FFmpegOptionsWindow : Window
         RefreshDevicesButton.IsEnabled = false;
         DeviceStatusTextBlock.Text = Localization.Strings.FFmpegOptionsWindow_Looking_for_devices;
 
+#if MACOS
+        List<string> videoDevices = [];
+        List<string> audioDevices = [];
+#else
         DirectShowDevices? devices = null;
+#endif
         Exception? discoveryError = null;
         string ffmpegPath = Options.FFmpeg.FFmpegPath;
 
@@ -374,7 +397,11 @@ public partial class FFmpegOptionsWindow : Window
                 try
                 {
                     using FFmpegCLIManager ffmpeg = new(ffmpegPath);
+#if MACOS
+                    ListAVFoundationDevices(ffmpeg, videoDevices, audioDevices);
+#else
                     devices = ffmpeg.GetDirectShowDevices();
+#endif
                 }
                 catch (Exception ex)
                 {
@@ -392,21 +419,32 @@ public partial class FFmpegOptionsWindow : Window
         List<FFmpegCaptureDevice> videoSources =
         [
             noSource,
+#if MACOS
+            new(FFmpegCaptureDevice.AVFoundation.Value, Localization.Strings.FFmpegOptionsWindow_Source_AVFoundation)
+#else
             new(FFmpegCaptureDevice.GDIGrab.Value, Localization.Strings.FFmpegOptionsWindow_Source_GDI)
+#endif
         ];
 
+#if WINDOWS
         if (Helpers.IsWindows10OrGreater())
         {
             videoSources.Add(new(FFmpegCaptureDevice.DDAGrab.Value, Localization.Strings.FFmpegOptionsWindow_Source_DDA));
         }
+#endif
 
         List<FFmpegCaptureDevice> audioSources = [noSource];
 
+#if MACOS
+        videoSources.AddRange(videoDevices.Select(x => new FFmpegCaptureDevice(x, $"avfoundation ({x})")));
+        audioSources.AddRange(audioDevices.Select(x => new FFmpegCaptureDevice(x, $"avfoundation ({x})")));
+#else
         if (devices != null)
         {
             videoSources.AddRange(devices.VideoDevices.Select(x => new FFmpegCaptureDevice(x, $"dshow ({x})")));
             audioSources.AddRange(devices.AudioDevices.Select(x => new FFmpegCaptureDevice(x, $"dshow ({x})")));
         }
+#endif
 
         FFmpegOptions options = Options.FFmpeg;
         if (selectRecorderDevices && videoSources.Any(x => EqualsSource(x, FFmpegCaptureDevice.ScreenCaptureRecorder.Value)))
@@ -415,7 +453,11 @@ public partial class FFmpegOptionsWindow : Window
         }
         else if (!videoSources.Any(x => EqualsSource(x, options.VideoSource)))
         {
+#if MACOS
+            options.VideoSource = FFmpegCaptureDevice.AVFoundation.Value;
+#else
             options.VideoSource = FFmpegCaptureDevice.GDIGrab.Value;
+#endif
         }
 
         if (selectRecorderDevices && audioSources.Any(x => EqualsSource(x, FFmpegCaptureDevice.VirtualAudioCapturer.Value)))
@@ -442,10 +484,18 @@ public partial class FFmpegOptionsWindow : Window
         else if (discoveryError != null)
         {
             DebugHelper.WriteException(discoveryError);
+#if MACOS
+            DeviceStatusTextBlock.Text = Localization.Strings.FFmpegOptionsWindow_AVFoundation_enumeration_failed;
+#else
             DeviceStatusTextBlock.Text = Localization.Strings.FFmpegOptionsWindow_Device_enumeration_failed;
+#endif
         }
         else
         {
+#if MACOS
+            DeviceStatusTextBlock.Text = string.Format(Localization.Strings.FFmpegOptionsWindow_AVFoundation_devices_found,
+                videoDevices.Count + audioDevices.Count);
+#else
             int deviceCount = Math.Max(0, videoSources.Count - (Helpers.IsWindows10OrGreater() ? 3 : 2)) +
                               Math.Max(0, audioSources.Count - 1);
             DeviceStatusTextBlock.Text = deviceCount switch
@@ -454,11 +504,43 @@ public partial class FFmpegOptionsWindow : Window
                 1 => string.Format(Localization.Strings.FFmpegOptionsWindow_One_device_found, deviceCount),
                 _ => string.Format(Localization.Strings.FFmpegOptionsWindow_Multiple_devices_found, deviceCount)
             };
+#endif
         }
 
         RefreshDevicesButton.IsEnabled = true;
         UpdateUI();
     }
+
+#if MACOS
+    private static void ListAVFoundationDevices(FFmpegCLIManager ffmpeg, List<string> videoDevices, List<string> audioDevices)
+    {
+        ffmpeg.Run("-list_devices true -f avfoundation -i \"\"");
+
+        List<string>? devices = null;
+
+        foreach (string line in ffmpeg.Output.ToString().Lines())
+        {
+            if (line.Contains("AVFoundation video devices"))
+            {
+                devices = videoDevices;
+            }
+            else if (line.Contains("AVFoundation audio devices"))
+            {
+                devices = audioDevices;
+            }
+            else
+            {
+                Match match = Regex.Match(line, @"^\[[^\]]+\] \[\d+\] (.+)$");
+
+                // Screens are covered by the screen capture source.
+                if (match.Success && !match.Groups[1].Value.StartsWith("Capture screen ", StringComparison.Ordinal))
+                {
+                    devices?.Add(match.Groups[1].Value);
+                }
+            }
+        }
+    }
+#endif
 
     private async Task BrowseForFFmpegAsync()
     {
@@ -480,10 +562,12 @@ public partial class FFmpegOptionsWindow : Window
             Title = Localization.Strings.FFmpegOptionsWindow_Browse_for_ffmpeg,
             AllowMultiple = false,
             SuggestedStartLocation = startFolder,
+#if WINDOWS
             FileTypeFilter =
             [
                 new FilePickerFileType(Localization.Strings.FFmpegOptionsWindow_FFmpeg_executable) { Patterns = ["*.exe"] }
             ]
+#endif
         });
 
         if (files.Count == 0)
@@ -526,6 +610,7 @@ public partial class FFmpegOptionsWindow : Window
         bool gif = ffmpeg.VideoCodec == FFmpegVideoCodec.gif;
         bool amf = ffmpeg.VideoCodec is FFmpegVideoCodec.h264_amf or FFmpegVideoCodec.hevc_amf;
         bool qsv = ffmpeg.VideoCodec is FFmpegVideoCodec.h264_qsv or FFmpegVideoCodec.hevc_qsv;
+        bool videoToolbox = ffmpeg.VideoCodec is FFmpegVideoCodec.h264_videotoolbox or FFmpegVideoCodec.hevc_videotoolbox;
 
         X264SettingsPanel.IsVisible = x264;
         VpxSettingsPanel.IsVisible = vpx;
@@ -534,7 +619,8 @@ public partial class FFmpegOptionsWindow : Window
         GifSettingsPanel.IsVisible = gif;
         AmfSettingsPanel.IsVisible = amf;
         QsvSettingsPanel.IsVisible = qsv;
-        NoVideoSettingsPanel.IsVisible = !x264 && !vpx && !xvid && !nvenc && !gif && !amf && !qsv;
+        VideoToolboxSettingsPanel.IsVisible = videoToolbox;
+        NoVideoSettingsPanel.IsVisible = !x264 && !vpx && !xvid && !nvenc && !gif && !amf && !qsv && !videoToolbox;
 
         X264QualityPanel.IsVisible = !ffmpeg.x264_Use_Bitrate;
         X264BitratePanel.IsVisible = ffmpeg.x264_Use_Bitrate;
@@ -641,6 +727,7 @@ public partial class FFmpegOptionsWindow : Window
             FFmpegVideoCodec.gif => (Localization.Strings.FFmpegOptionsWindow_Codec_animated_GIF, Localization.Strings.FFmpegOptionsWindow_Codec_animated_GIF_hint),
             FFmpegVideoCodec.libwebp => (Localization.Strings.FFmpegOptionsWindow_Codec_animated_WebP, Localization.Strings.FFmpegOptionsWindow_Codec_animated_WebP_hint),
             FFmpegVideoCodec.apng => (Localization.Strings.FFmpegOptionsWindow_Codec_animated_PNG, Localization.Strings.FFmpegOptionsWindow_Codec_animated_PNG_hint),
+            FFmpegVideoCodec.h264_videotoolbox or FFmpegVideoCodec.hevc_videotoolbox => (codec.GetDescription(), Localization.Strings.FFmpegOptionsWindow_Codec_VideoToolbox_hint),
             _ => (Localization.Strings.FFmpegOptionsWindow_Codec_video_encoding, string.Empty)
         };
     }

@@ -108,7 +108,9 @@ internal sealed class MainMenuBuilder
             Item(Strings.MainMenuBuilder_History, AppIcons.History, () => Run(MainFormCommand.History)),
             Item(Strings.MainMenuBuilder_ImageHistory, AppIcons.ImageHistory, () => Run(MainFormCommand.ImageHistory)),
             MainMenuEntry.Separator(),
+#if WINDOWS
             Item(Strings.MainMenuBuilder_RestartAsAdministrator, AppIcons.RestartAsAdmin, () => ApplicationLifecycle.Restart(true)),
+#endif
             Parent(Strings.MainMenuBuilder_RecentItems, AppIcons.RecentItems, BuildRecentItemsMenu,
                 ApplicationState.Settings.RecentTasksSave && ApplicationState.Settings.RecentTasksShowInTrayMenu && TaskManager.RecentManager.Tasks.Count > 0),
             Item(Strings.MainMenuBuilder_ActionsToolbar, AppIcons.Toolbar, () => TaskHelpers.ToggleActionsToolbar()),
@@ -176,6 +178,7 @@ internal sealed class MainMenuBuilder
 
     private static byte[]? GetWindowIcon(WindowInfo window)
     {
+#if WINDOWS
         using Icon? icon = window.Icon;
         if (icon == null)
         {
@@ -186,6 +189,9 @@ internal sealed class MainMenuBuilder
         using MemoryStream stream = new();
         bitmap.Save(stream, ImageFormat.Png);
         return stream.ToArray();
+#else
+        return null;
+#endif
     }
 
     private IReadOnlyList<MainMenuEntry> BuildMonitorMenu()
@@ -308,7 +314,9 @@ internal sealed class MainMenuBuilder
         ]),
         new(Strings.MainMenuBuilder_ToolCategorySystem,
         [
+#if WINDOWS
             Tool(nameof(Strings.MainMenuBuilder_BorderlessWindow), Strings.MainMenuBuilder_BorderlessWindow, AppIcons.BorderlessWindow, () => TaskHelpers.OpenBorderlessWindow()),
+#endif
             Tool(nameof(Strings.MainMenuBuilder_ClipboardViewer), Strings.MainMenuBuilder_ClipboardViewer, AppIcons.ClipboardViewer, () => TaskHelpers.OpenClipboardViewer()),
             Tool(nameof(Strings.MainMenuBuilder_InspectWindow), Strings.MainMenuBuilder_InspectWindow, AppIcons.InspectWindow, () => TaskHelpers.OpenInspectWindow()),
             Tool(nameof(Strings.MainMenuBuilder_MonitorTest), Strings.MainMenuBuilder_MonitorTest, AppIcons.MonitorTest, () => TaskHelpers.OpenMonitorTest()),
@@ -324,7 +332,7 @@ internal sealed class MainMenuBuilder
         {
             foreach (HotkeySettings hotkey in ApplicationState.HotkeysConfig.Hotkeys)
             {
-                if (hotkey.TaskSettings.Job == HotkeyType.None ||
+                if (hotkey.TaskSettings.Job == HotkeyType.None || !hotkey.TaskSettings.Job.IsSupported() ||
                     (ApplicationState.Settings.WorkflowsOnlyShowEdited && hotkey.TaskSettings.IsUsingDefaultSettings))
                 {
                     continue;

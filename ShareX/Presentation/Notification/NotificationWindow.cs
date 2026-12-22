@@ -36,6 +36,10 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
 using ShareX.AvaloniaUI.Imaging;
+using ShareX.AvaloniaUI.Integration;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -88,12 +92,15 @@ public partial class NotificationWindow : Window
         _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _hoverTimer.Tick += OnHoverTick;
 
+#if WINDOWS
         ApplyToolWindowStyle();
+#endif
 
         Opened += OnOpened;
         Closed += OnClosed;
     }
 
+#if WINDOWS
     // ShowInTaskbar="False" alone leaves the window in Alt+Tab, so mark it as a tool window
     // before it is first shown, and keep the styles whenever Avalonia rewrites them.
     private void ApplyToolWindowStyle()
@@ -109,6 +116,7 @@ public partial class NotificationWindow : Window
             info.ExStyle |= WindowStyles.WS_EX_TOOLWINDOW | WindowStyles.WS_EX_NOACTIVATE;
         }
     }
+#endif
 
     public static void Show(NotificationWindowConfig config)
     {
@@ -219,7 +227,7 @@ public partial class NotificationWindow : Window
         PreviewImage.Width = Math.Max(1, Math.Round(source.Width * scale));
         PreviewImage.Height = Math.Max(1, Math.Round(source.Height * scale));
         _previewBitmap = BitmapConversionHelpers.CreatePreview(source,
-            PixelSize.FromSize(new Size(PreviewImage.Width, PreviewImage.Height), RenderScaling));
+            PixelSize.FromSize(new Size(PreviewImage.Width, PreviewImage.Height), this.GetPixelScaling()));
         PreviewImage.Source = _previewBitmap;
         PreviewImage.IsVisible = true;
         PreviewImage.Clip = new RectangleGeometry(
@@ -324,6 +332,13 @@ public partial class NotificationWindow : Window
 
     private void OnOpened(object? sender, EventArgs e)
     {
+#if MACOS
+        // ShowActivated="False" keeps focus where it is; this also keeps the window visible on every space.
+        if (TryGetPlatformHandle() is { } platformHandle)
+        {
+            MacOSNative.MakeNotification(platformHandle.Handle);
+        }
+#endif
         _hoverTimer.Start();
         Dispatcher.UIThread.Post(PositionWindow, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(UpdatePointerInside, DispatcherPriority.Loaded);
@@ -342,12 +357,13 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        PixelRect area = screen.WorkingArea;
-        PixelSize size = PixelSize.FromSize(Bounds.Size, screen.Scaling);
-        int offset = Math.Max(0, _config.Offset) - (int)Math.Round(ShadowMargin * screen.Scaling);
+        PixelRect area = screen.GetPixelWorkingArea();
+        double scaling = screen.GetPixelScaling();
+        PixelSize size = PixelSize.FromSize(Bounds.Size, scaling);
+        int offset = Math.Max(0, _config.Offset) - (int)Math.Round(ShadowMargin * scaling);
         int x = GetHorizontalPosition(_config.Placement, area, size.Width, offset);
         int y = GetVerticalPosition(_config.Placement, area, size.Height, offset);
-        Position = new PixelPoint(x, y);
+        this.SetPixelPosition(new PixelPoint(x, y));
     }
 
     // A specific monitor that is no longer connected falls back to the primary monitor.
@@ -365,7 +381,7 @@ public partial class NotificationWindow : Window
         else if (monitor == ToastWindowMonitor.ActiveMonitor)
         {
             System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
-            Screen? cursorScreen = Screens.ScreenFromPoint(new PixelPoint(cursor.X, cursor.Y));
+            Screen? cursorScreen = Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y));
             if (cursorScreen != null)
             {
                 return cursorScreen;
@@ -447,8 +463,8 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        PixelPoint topLeft = NotificationCard.PointToScreen(default);
-        PixelPoint bottomRight = NotificationCard.PointToScreen(
+        PixelPoint topLeft = NotificationCard.PointToPixel(default);
+        PixelPoint bottomRight = NotificationCard.PointToPixel(
             new Point(NotificationCard.Bounds.Width, NotificationCard.Bounds.Height));
         System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
         bool isInside = cursor.X >= topLeft.X && cursor.X < bottomRight.X &&

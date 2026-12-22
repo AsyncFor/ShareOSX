@@ -28,10 +28,13 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.HelpersLib;
 using ShareX.Localization;
 using ShareX.UploadersLib;
 using System;
+using System.Collections.Generic;
+using System.IO;
 
 namespace ShareX;
 
@@ -58,6 +61,10 @@ public static class MainWindowIntegration
                 MainWindow window = new MainWindow(trayIconService);
                 _window = window;
 
+                // Raised by macOS for Dock icon clicks.
+                AvaloniaBootstrapper.Reopened -= Activate;
+                AvaloniaBootstrapper.Reopened += Activate;
+
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
                     desktop.MainWindow = window;
@@ -82,6 +89,30 @@ public static class MainWindowIntegration
                 _isVisible = true;
             }
         });
+    }
+
+    internal static void OpenFiles(string[] files)
+    {
+        List<string> arguments = [];
+
+        foreach (string file in files)
+        {
+            // Settings files are imported, as the Windows file associations do. Uploading them could leak credentials.
+            string extension = Path.GetExtension(file);
+
+            if (extension.Equals(".sxcu", StringComparison.OrdinalIgnoreCase))
+            {
+                arguments.Add("-CustomUploader");
+            }
+            else if (extension.Equals(".sxie", StringComparison.OrdinalIgnoreCase))
+            {
+                arguments.Add("-ImageEffect");
+            }
+
+            arguments.Add(file);
+        }
+
+        SingleInstanceCommandRouter.ArgumentsReceived(arguments.ToArray());
     }
 
     public static void Activate()

@@ -30,8 +30,10 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
+#if WINDOWS
 using Avalonia.Platform;
 using Microsoft.Win32;
+#endif
 using ShareX.Icons;
 using SkiaSharp;
 using System;
@@ -46,13 +48,18 @@ namespace ShareX.HelpersLib;
 /// </summary>
 public static class TrayIconImage
 {
+#if WINDOWS
     private const string PersonalizeRegistryPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private const string SystemUsesLightThemeRegistryValue = "SystemUsesLightTheme";
     private static readonly int[] IconSizes = [16, 20, 24, 32, 40, 48, 64];
+#else
+    // An 18 point menu bar icon on a Retina display.
+    private const int MenuBarIconSize = 36;
+#endif
 
     /// <summary>
     /// Assigns an icon to a tray icon and keeps its color in sync with the
-    /// Windows taskbar theme. Dispose the returned binding before the tray icon.
+    /// Windows taskbar theme or the macOS menu bar. Dispose the returned binding before the tray icon.
     /// </summary>
     public static IDisposable Bind(TrayIcon trayIcon, string icon)
     {
@@ -86,8 +93,12 @@ public static class TrayIconImage
         }
 
         SKColor skColor = new(color.R, color.G, color.B, color.A);
+#if WINDOWS
         int size = OperatingSystem.IsWindows() ? Math.Max(NativeMethods.GetSystemMetrics(SystemMetric.SM_CXSMICON),
             NativeMethods.GetSystemMetrics(SystemMetric.SM_CYSMICON)) : 16;
+#else
+        int size = 16;
+#endif
         byte[] imageData = RenderIcon(icon, skColor, size);
 
         using MemoryStream stream = new(imageData, writable: false);
@@ -99,6 +110,7 @@ public static class TrayIconImage
     public static byte[] CreateIconBytes(string icon, System.Drawing.Color color)
         => CreateIconData(icon, color.ToSKColor());
 
+#if WINDOWS
     private static System.Drawing.Color GetThemeIconColor()
     {
         return (OperatingSystem.IsWindows() ? IsLightTaskbarTheme() :
@@ -116,7 +128,12 @@ public static class TrayIconImage
 
         return value != 0;
     }
+#else
+    // Template images are tinted by the menu bar; only their alpha channel matters.
+    private static System.Drawing.Color GetThemeIconColor() => System.Drawing.Color.Black;
+#endif
 
+#if WINDOWS
     private static byte[] CreateIconData(string icon, SKColor color)
     {
         List<byte[]> images = new(IconSizes.Length);
@@ -158,6 +175,9 @@ public static class TrayIconImage
         writer.Flush();
         return stream.ToArray();
     }
+#else
+    private static byte[] CreateIconData(string icon, SKColor color) => RenderIcon(icon, color, MenuBarIconSize);
+#endif
 
     private static byte[] RenderIcon(string icon, SKColor color, int size)
     {
@@ -187,18 +207,24 @@ public static class TrayIconImage
             _icon = icon;
             _synchronizationContext = SynchronizationContext.Current;
 
+#if !WINDOWS
+            MacOSProperties.SetIsTemplateIcon(trayIcon, true);
+#endif
             RefreshIcon();
+#if WINDOWS
             if (OperatingSystem.IsWindows())
             {
                 SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
                 SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             }
             if (Application.Current?.PlatformSettings is { } platform) platform.ColorValuesChanged += OnColorsChanged;
+#endif
             IconCatalog.PackChanged += OnPackChanged;
         }
 
         private void OnPackChanged(object? sender, EventArgs e) => QueueRefresh();
 
+#if WINDOWS
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
             QueueRefresh();
@@ -210,6 +236,7 @@ public static class TrayIconImage
         }
 
         private void OnColorsChanged(object? sender, PlatformColorValues e) => QueueRefresh();
+#endif
 
         private void QueueRefresh()
         {
@@ -247,12 +274,14 @@ public static class TrayIconImage
             }
 
             _disposed = true;
+#if WINDOWS
             if (OperatingSystem.IsWindows())
             {
                 SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
                 SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             }
             if (Application.Current?.PlatformSettings is { } platform) platform.ColorValuesChanged -= OnColorsChanged;
+#endif
             IconCatalog.PackChanged -= OnPackChanged;
             _trayIcon.Icon = null;
         }

@@ -67,12 +67,14 @@ namespace ShareX.HelpersLib
                         return mimeType;
                     }
 
+#if WINDOWS
                     mimeType = RegistryHelpers.GetValueString(extension, "Content Type", RegistryHive.ClassesRoot);
 
                     if (!string.IsNullOrEmpty(mimeType))
                     {
                         return mimeType;
                     }
+#endif
                 }
             }
 

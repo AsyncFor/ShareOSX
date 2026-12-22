@@ -23,6 +23,7 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 using ShareX.HelpersLib;
 using System.Drawing;
 
@@ -41,3 +42,4 @@ internal sealed class BorderlessWindowInfo
         ExStyle = windowInfo.ExStyle;
     }
 }
+#endif

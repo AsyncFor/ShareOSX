@@ -27,6 +27,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Platform.Storage;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 
@@ -38,6 +39,14 @@ public sealed class ShareXAvaloniaApplication : Application
 {
     public override void Initialize()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            // Names the application menu. An own, empty menu replaces the default "About Avalonia" item;
+            // Avalonia still appends the standard Services, Hide and Quit items.
+            Name = "ShareX";
+            NativeMenu.SetMenu(this, new NativeMenu());
+        }
+
         Uri baseUri = new Uri("avares://ShareX.Avalonia/");
         Resources.MergedDictionaries.Add(new ResourceInclude(baseUri)
         {
@@ -74,6 +83,18 @@ public static class AvaloniaBootstrapper
     private static ClassicDesktopStyleApplicationLifetime? _desktopLifetime;
     private static string[]? _args;
     private static int _shutdownStarted;
+
+    /// <summary>The Dock icon was clicked, or the application was otherwise opened again while running (macOS).</summary>
+    public static event Action? Reopened;
+
+    /// <summary>Local paths of files, or URLs, that were opened with the application (macOS).</summary>
+    public static event Action<string[]>? FilesOpened;
+
+    /// <summary>
+    /// The user or the system asked the application to quit (macOS: Cmd+Q, application menu, Dock). A subscriber
+    /// takes over and ends with <see cref="Shutdown"/>; without one, <see cref="Shutdown"/> is called directly.
+    /// </summary>
+    public static event Action? QuitRequested;
 
     public static void Initialize(string[] args, Func<Task> startup, Action shutdown)
     {
@@ -150,7 +171,62 @@ public static class AvaloniaBootstrapper
 
         BuildAvaloniaApp().SetupWithLifetime(desktop);
         _desktopLifetime = desktop;
+
+        if (OperatingSystem.IsMacOS())
+        {
+            desktop.ShutdownRequested += OnShutdownRequested;
+
+            if (Application.Current!.TryGetFeature<IActivatableLifetime>() is { } activatable)
+            {
+                activatable.Activated += OnActivated;
+            }
+        }
+
         return desktop;
+    }
+
+    private static void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
+    {
+        if (Volatile.Read(ref _shutdownStarted) != 0)
+        {
+            return;
+        }
+
+        // The default quit closes windows cancelably, so a window that hides to the tray would keep the
+        // application running. Cancel it and shut down the same way the rest of ShareX does.
+        e.Cancel = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (QuitRequested is { } quitRequested)
+            {
+                quitRequested();
+            }
+            else
+            {
+                Shutdown();
+            }
+        });
+    }
+
+    private static void OnActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind == ActivationKind.Reopen)
+        {
+            Reopened?.Invoke();
+        }
+        else if (e is FileActivatedEventArgs files)
+        {
+            string[] paths = files.Files.Select(x => x.TryGetLocalPath()).OfType<string>().ToArray();
+
+            if (paths.Length > 0)
+            {
+                FilesOpened?.Invoke(paths);
+            }
+        }
+        else if (e is ProtocolActivatedEventArgs protocol)
+        {
+            FilesOpened?.Invoke([protocol.Uri.IsFile ? protocol.Uri.LocalPath : protocol.Uri.AbsoluteUri]);
+        }
     }
 
     public static void Shutdown()
@@ -182,7 +258,13 @@ public static class AvaloniaBootstrapper
     {
         AppBuilder builder = AppBuilder.Configure<ShareXAvaloniaApplication>()
             .UsePlatformDetect()
-            .WithInterFont();
+            .WithInterFont()
+            // Ignored by the other platforms. ShareX keeps a Dock icon and the standard application menu.
+            .With(new MacOSPlatformOptions
+            {
+                ShowInDock = true,
+                DisableDefaultApplicationMenuItems = false
+            });
 
 #if DEBUG
         builder = builder.LogToTrace();

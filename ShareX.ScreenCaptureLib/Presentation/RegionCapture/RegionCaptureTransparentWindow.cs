@@ -32,6 +32,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Input;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.HelpersLib;
 using System;
 using System.Threading.Tasks;
@@ -47,6 +48,9 @@ namespace ShareX.ScreenCaptureLib.Presentation.RegionCapture;
 public sealed class RegionCaptureTransparentWindow : Window
 {
     private const int MinimumRectangleSize = 5;
+#if !WINDOWS
+    private const int RemovalDelayMilliseconds = 100;
+#endif
 
     private readonly TaskCompletionSource<DrawingRectangle?> _completionSource =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -60,7 +64,11 @@ public sealed class RegionCaptureTransparentWindow : Window
 
     public RegionCaptureTransparentWindow(DrawingRectangle screenBounds, bool lockCursorToWindow)
     {
+#if WINDOWS
         _screenBounds = screenBounds;
+#else
+        _screenBounds = RegionCaptureIntegration.GetOverlayBounds(screenBounds);
+#endif
 
         Title = "ShareX - Region capture (Transparent)";
         WindowDecorations = WindowDecorations.None;
@@ -81,13 +89,16 @@ public sealed class RegionCaptureTransparentWindow : Window
             Helpers.LockCursorToWindow(this);
         }
 
+#if WINDOWS
         ApplyToolWindowStyle();
+#endif
         Opened += OnOpened;
     }
 
     /// <summary>Shows the window and returns the selected screen rectangle, or null when cancelled.</summary>
     public Task<DrawingRectangle?> SelectAsync()
     {
+#if WINDOWS
         // Set Position once while the window is still small, on the monitor Windows takes the spanning window's DPI from;
         // see RegionCaptureWindow.ConfigureInitialPixelBounds. Keep that DPI while the window spans monitors with different
         // scaling, as region capture does.
@@ -96,6 +107,11 @@ public sealed class RegionCaptureTransparentWindow : Window
         RegionCaptureFixedScale.Apply(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
         ApplyPixelSize();
         Helpers.EnsureWindowPosition(this, _screenBounds.X, _screenBounds.Y);
+#else
+        this.SetPixelPosition(new PixelPoint(_screenBounds.X, _screenBounds.Y));
+        ApplyPixelSize();
+        RegionCaptureIntegration.PlaceOverlay(this, _screenBounds);
+#endif
         Show();
         return _completionSource.Task;
     }
@@ -214,8 +230,14 @@ public sealed class RegionCaptureTransparentWindow : Window
         ApplyPixelSize();
         Helpers.EnsureWindowPosition(this, _screenBounds.X, _screenBounds.Y);
         WindowGeometryLog.Record(this, "Region selection (transparent)", _screenBounds, trackDpiChanges: true);
+#if WINDOWS
         DisableWindowTransitions();
         Cursor = CursorAssetLoader.GetCrosshairCursor(GetScaling());
+#else
+        RegionCaptureIntegration.KeepOverlayPlaced(this, _screenBounds);
+        // macOS sizes a cursor image in points, so it must not be enlarged for a Retina display.
+        Cursor = CursorAssetLoader.GetCrosshairCursor();
+#endif
 
         Activate();
         Focus();
@@ -226,7 +248,8 @@ public sealed class RegionCaptureTransparentWindow : Window
         DrawingRectangle selection = GetSelectionRectangle(position);
         double scaling = GetScaling();
 
-        _surface.Scaling = scaling;
+        // The outline is drawn in device pixels, which on a low density Mac display are not the screen pixels.
+        _surface.Scaling = RenderScaling;
         _surface.Selection = IsValidSelection(selection)
             ? new Rect(
                 (selection.X - _screenBounds.X) / scaling,
@@ -275,8 +298,15 @@ public sealed class RegionCaptureTransparentWindow : Window
         _isSelecting = false;
         _surface.Selection = null;
 
+#if WINDOWS
         // Let the cleared overlay render before the window goes away, so no border is left on screen.
         Dispatcher.UIThread.Post(Close, DispatcherPriority.Background);
+#else
+        // The caller captures the screen as soon as the task completes, so give the window server time to remove the
+        // overlay first.
+        Hide();
+        DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(RemovalDelayMilliseconds));
+#endif
     }
 
     private void ApplyPixelSize()
@@ -288,9 +318,10 @@ public sealed class RegionCaptureTransparentWindow : Window
 
     private double GetScaling()
     {
-        return double.IsFinite(RenderScaling) && RenderScaling > 0 ? RenderScaling : 1;
+        return this.GetPixelScaling();
     }
 
+#if WINDOWS
     /// <summary>
     /// Chrome treats a window covering it as occluding unless it is a tool window, and stops showing video while
     /// occluded, so without this a YouTube video loaded under the selection does not appear.
@@ -327,6 +358,7 @@ public sealed class RegionCaptureTransparentWindow : Window
                 ref disabled, sizeof(int));
         }
     }
+#endif
 
     /// <summary>Draws the selection as a white line with black dashes, one physical pixel wide.</summary>
     private sealed class SelectionSurface : Control

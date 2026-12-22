@@ -83,7 +83,8 @@ namespace ShareX.AvaloniaUI.Input
 
         private static LoadedCursor? TryLoadCursor(CustomCursorKind cursorKind, double renderScaling)
         {
-            int scaleKey = NormalizeScaleKey(renderScaling);
+            // macOS measures cursor images in points and scales them for the display itself.
+            int scaleKey = NormalizeScaleKey(OperatingSystem.IsMacOS() ? 1.0 : renderScaling);
 
             lock (CursorCacheSyncRoot)
             {

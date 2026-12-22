@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using ShareX.HelpersLib;
 using System;
 using System.Drawing;
@@ -176,54 +178,6 @@ namespace ShareX.ScreenCaptureLib
             return null;
         }
 
-        /// <summary>
-        /// Copies <paramref name="source"/> onto <paramref name="destination"/> at <paramref name="offset"/> as opaque
-        /// pixels, except where a pixel in the source's corner squares or outer edge is not opaque in the destination, so
-        /// the rounded corners and the translucent Windows 11 border keep their transparency instead of the desktop
-        /// behind them. Translucent window content such as acrylic is taken from the source, because annotations may
-        /// cover it.
-        /// </summary>
-        internal static void CopyOpaquePixels(Bitmap source, Bitmap destination, Point offset)
-        {
-            // Covers the 8 px Windows 11 corner radius up to 400% scaling.
-            const int maxCornerSize = 32;
-            const int edgeSize = 2;
-            int cornerSize = Math.Min(maxCornerSize, Math.Min(source.Width, source.Height) / 2);
-
-            Rectangle area = Rectangle.Intersect(new Rectangle(offset, new Size(source.Width, source.Height)),
-                new Rectangle(0, 0, destination.Width, destination.Height));
-
-            if (area.IsEmpty)
-            {
-                return;
-            }
-
-            using (SkiaPixelBuffer sourceBuffer = new SkiaPixelBuffer(source, true, PixelAccess.ReadOnly))
-            using (SkiaPixelBuffer destinationBuffer = new SkiaPixelBuffer(destination, true))
-            {
-                for (int y = area.Top; y < area.Bottom; y++)
-                {
-                    int sourceY = y - offset.Y;
-                    bool cornerRow = sourceY < cornerSize || sourceY >= source.Height - cornerSize;
-                    bool edgeRow = sourceY < edgeSize || sourceY >= source.Height - edgeSize;
-
-                    for (int x = area.Left; x < area.Right; x++)
-                    {
-                        int sourceX = x - offset.X;
-                        bool keepTransparency = edgeRow || sourceX < edgeSize || sourceX >= source.Width - edgeSize ||
-                            (cornerRow && (sourceX < cornerSize || sourceX >= source.Width - cornerSize));
-
-                        if (!keepTransparency || destinationBuffer.GetPixel(x, y).Alpha == 255)
-                        {
-                            ColorBgra color = sourceBuffer.GetPixel(sourceX, sourceY);
-                            color.Alpha = 255;
-                            destinationBuffer.SetPixel(x, y, color);
-                        }
-                    }
-                }
-            }
-        }
-
         private static void FlushCaptureBackground()
         {
             if (NativeMethods.IsDWMEnabled()) DwmFlush();
@@ -368,3 +322,4 @@ namespace ShareX.ScreenCaptureLib
 
     }
 }
+#endif

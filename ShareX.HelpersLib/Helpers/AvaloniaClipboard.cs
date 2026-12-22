@@ -70,11 +70,13 @@ internal static class AvaloniaClipboard
 
     public static bool SetImage(byte[] png, byte[] dib, string html) => DesktopServices.Run(async () =>
     {
+#if WINDOWS
         if (OperatingSystem.IsWindows())
         {
             WindowsClipboard.SetImage(DesktopServices.GetWindow().TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, png, dib, html);
             return true;
         }
+#endif
         OwnedImageTransfer owned = CreateImageTransfer(png, html);
         try { await Clipboard.SetDataAsync(owned); }
         catch { owned.Dispose(); throw; }

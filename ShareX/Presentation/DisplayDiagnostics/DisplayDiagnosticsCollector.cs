@@ -25,17 +25,19 @@
 
 #nullable enable
 
+#if WINDOWS
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Microsoft.Win32;
 using ShareX.HelpersLib;
 using System;
-using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+#endif
+using System.Collections.Generic;
+using System.Drawing;
 
 namespace ShareX;
 
@@ -58,6 +60,7 @@ internal sealed class DisplayDiagnosticsResult
     public string Text { get; init; } = string.Empty;
 }
 
+#if WINDOWS
 /// <summary>
 /// Collects everything needed to diagnose multi-monitor and scaling problems into one plain text report. The report stays in
 /// English on purpose: it is written for the people who read bug reports, whatever language ShareX is shown in.
@@ -99,11 +102,6 @@ internal static class DisplayDiagnosticsCollector
     {
         StringBuilder report = new();
         List<string> findings = [];
-
-        if (!OperatingSystem.IsWindows())
-        {
-            return CollectAvaloniaOnly(owner);
-        }
 
         List<MonitorData> monitors = CollectMonitors(owner);
         Point? cursor = DisplayDiagnosticsNative.GetCursorPosition();
@@ -780,48 +778,6 @@ internal static class DisplayDiagnosticsCollector
                 : $" ({taskSettings.GeneralSettings.ToastWindowMonitorDeviceName})"));
     }
 
-    /// <summary>Other platforms: report what Avalonia knows, which is all the scaling ShareX uses there.</summary>
-    private static DisplayDiagnosticsResult CollectAvaloniaOnly(Window owner)
-    {
-        StringBuilder report = new();
-        AppendHeader(report);
-        AppendApplication(report);
-
-        Section(report, "Operating system");
-        Line(report, "Description", RuntimeInformation.OSDescription);
-        Line(report, "Session", Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "Unknown");
-        Line(report, "Desktop", Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "Unknown");
-        report.AppendLine();
-
-        List<DisplayDiagnosticsMonitor> monitors = [];
-        int number = 1;
-        foreach (Screen screen in owner.Screens.All)
-        {
-            Rectangle bounds = new(screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
-            Rectangle workingArea = new(screen.WorkingArea.X, screen.WorkingArea.Y, screen.WorkingArea.Width, screen.WorkingArea.Height);
-            int scale = (int)Math.Round(screen.Scaling * 100);
-            monitors.Add(new DisplayDiagnosticsMonitor
-            {
-                Number = number,
-                Name = screen.DisplayName ?? string.Empty,
-                Primary = screen.IsPrimary,
-                Bounds = bounds,
-                WorkingArea = workingArea,
-                ScalePercent = scale
-            });
-
-            Section(report, $"Monitor {number}{(screen.IsPrimary ? " (primary)" : "")}");
-            Line(report, "Name", screen.DisplayName ?? "Unknown");
-            Line(report, "Bounds", Format(bounds));
-            Line(report, "Working area", Format(workingArea));
-            Line(report, "Scale", $"{scale}%");
-            report.AppendLine();
-            number++;
-        }
-
-        return new DisplayDiagnosticsResult { Monitors = monitors, Text = report.ToString().TrimEnd() + Environment.NewLine };
-    }
-
     private static string FindMonitorNumber(List<MonitorData> monitors, Rectangle bounds)
     {
         MonitorData? best = monitors
@@ -889,3 +845,4 @@ internal static class DisplayDiagnosticsCollector
         _ => "Bottom"
     };
 }
+#endif

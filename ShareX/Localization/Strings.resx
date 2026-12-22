@@ -310,6 +310,18 @@
   <data name="ApplicationSettingsWindow_Advanced" xml:space="preserve">
     <value>Advanced</value>
   </data>
+  <data name="ApplicationSettingsWindow_StartAtLogin" xml:space="preserve">
+    <value>Start ShareX at login</value>
+  </data>
+  <data name="ApplicationSettingsWindow_StartAtLoginRequiresApproval" xml:space="preserve">
+    <value>Allow ShareX in System Settings &gt; General &gt; Login Items</value>
+  </data>
+  <data name="ApplicationSettingsWindow_ShowProgressInDock" xml:space="preserve">
+    <value>Show progress on the Dock icon</value>
+  </data>
+  <data name="ApplicationSettingsWindow_DontShowPrintDialog" xml:space="preserve">
+    <value>Don't show the print dialog</value>
+  </data>
   <data name="ApplicationSettingsWindow_AdvancedApplication" xml:space="preserve">
     <value>Application</value>
   </data>
@@ -2188,6 +2200,11 @@ Please run ShareX as administrator to change personal folder path.</value>
   </data>
   <data name="QuickTaskMenu_ShowMenu_Edit_this_menu___" xml:space="preserve">
     <value>Edit this menu...</value>
+  </data>
+  <data name="ScreenCapturePermission_Required" xml:space="preserve">
+    <value>ShareX needs the Screen Recording permission to capture your screen. Allow ShareX in System Settings &gt; Privacy &amp; Security &gt; Screen &amp; System Audio Recording, then restart ShareX.
+
+Open System Settings now?</value>
   </data>
   <data name="ScreenColorPicker" xml:space="preserve">
     <value>Screen color picker</value>

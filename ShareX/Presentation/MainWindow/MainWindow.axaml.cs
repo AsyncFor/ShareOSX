@@ -27,15 +27,25 @@
 
 using Avalonia;
 using Avalonia.Controls;
+#if MACOS
+using Avalonia.Controls.Chrome;
+#endif
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+#if MACOS
+using Avalonia.LogicalTree;
+#endif
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ShareX.AvaloniaUI.Controls;
+using ShareX.AvaloniaUI.Integration;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -134,6 +144,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _trayMenuBuilder = new MainMenuBuilder(trayMenu: true);
 
         InitializeComponent();
+#if MACOS
+        UseNativeCaptionButtons();
+#endif
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         Title = ApplicationInfo.Title;
         UpdateTitleBarIcon();
@@ -173,11 +186,40 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         KeyDown += OnWindowKeyDown;
         ThumbnailPanel.AddHandler(KeyDownEvent, OnThumbnailPanelKeyDown, RoutingStrategies.Tunnel);
 
+#if WINDOWS
+        // Elsewhere the tray opens a native menu, so there is nothing to warm up.
         Dispatcher.UIThread.Post(WarmUpTrayMenu, DispatcherPriority.Background);
+#endif
         DispatcherTimer.RunOnce(() => Dispatcher.UIThread.Post(WarmUpRegionCapture, DispatcherPriority.ApplicationIdle),
             TimeSpan.FromSeconds(2));
     }
 
+#if MACOS
+    // macOS keeps its traffic lights at the left of the title bar, so ShareX's own copies of those buttons are hidden.
+    private void UseNativeCaptionButtons()
+    {
+        WindowDecorations = Avalonia.Controls.WindowDecorations.Full;
+
+        foreach (Button button in TitleBar.GetLogicalDescendants().OfType<Button>())
+        {
+            if (WindowDecorationProperties.GetElementRole(button) is WindowDecorationsElementRole.MinimizeButton or
+                WindowDecorationsElementRole.MaximizeButton or WindowDecorationsElementRole.CloseButton)
+            {
+                button.IsVisible = false;
+            }
+        }
+
+        UpdateTitleMargin();
+    }
+
+    // Keeps the title clear of the traffic lights, which full screen removes from the title bar.
+    private void UpdateTitleMargin()
+    {
+        double left = WindowState == Avalonia.Controls.WindowState.FullScreen ? 14 : 80;
+        ((Grid)TitleBar.Child!).Children[0].Margin = new Thickness(left, 0, 12, 0);
+    }
+
+#endif
     public void ShowAndActivate()
     {
         if (_trayMenuAnchor != null)
@@ -264,7 +306,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CloseActiveContextMenu();
 
         System.Drawing.Point cursorPosition = CaptureHelpers.GetCursorPosition();
-        PixelPoint anchorPosition = new(cursorPosition.X, cursorPosition.Y);
+        PixelPoint anchorPosition = DesktopCoordinates.FromPixels(new PixelPoint(cursorPosition.X, cursorPosition.Y));
         Window anchor = CreateTrayMenuAnchor(anchorPosition);
         _trayMenuAnchor = anchor;
         anchor.Deactivated += OnTrayMenuAnchorDeactivated;
@@ -309,7 +351,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         try
         {
             CaptureHelpers.GetScreenBounds();
+#if WINDOWS
             WindowsImageInterop.Capture(new System.Drawing.Rectangle(0, 0, 1, 1))?.Dispose();
+#else
+            // Without this check, merely starting ShareX would show the Screen Recording permission prompt.
+            if (MacOSNative.HasCaptureAccess())
+            {
+                MacOSScreenCapture.Capture(new System.Drawing.Rectangle(0, 0, 1, 1), false)?.Dispose();
+            }
+#endif
         }
         catch (Exception e)
         {
@@ -321,6 +371,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DebugHelper.WriteLine($"Region capture warm-up: {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:0} ms");
     }
 
+#if WINDOWS
     private void WarmUpTrayMenu()
     {
         if (_disposed)
@@ -362,6 +413,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
         }
     }
+#endif
 
     private static Window CreateTrayMenuAnchor(PixelPoint position) => new()
     {
@@ -2650,15 +2702,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void CenterOnActiveScreen()
     {
         DrawingPoint cursorPosition = CaptureHelpers.GetCursorPosition();
-        Avalonia.Platform.Screen? screen = Screens.ScreenFromPoint(new PixelPoint(cursorPosition.X, cursorPosition.Y)) ?? Screens.Primary;
+        Avalonia.Platform.Screen? screen = Screens.ScreenFromPixel(new PixelPoint(cursorPosition.X, cursorPosition.Y)) ?? Screens.Primary;
         if (screen == null)
         {
             return;
         }
 
-        PixelRect workingArea = screen.WorkingArea;
-        PixelSize size = PixelSize.FromSize(new Size(Width, Height), screen.Scaling);
-        Position = new PixelPoint(workingArea.X + (workingArea.Width - size.Width) / 2, workingArea.Y + (workingArea.Height - size.Height) / 2);
+        PixelRect workingArea = screen.GetPixelWorkingArea();
+        PixelSize size = PixelSize.FromSize(new Size(Width, Height), screen.GetPixelScaling());
+        this.SetPixelPosition(new PixelPoint(workingArea.X + (workingArea.Width - size.Width) / 2, workingArea.Y + (workingArea.Height - size.Height) / 2));
     }
 
     private void SaveWindowBounds()
@@ -2693,6 +2745,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             OnPropertyChanged(nameof(IsWindowMaximized));
             WindowFrame.BorderThickness = new Thickness(IsWindowMaximized ? 0 : WindowFrameThickness);
+#if MACOS
+            UpdateTitleMargin();
+#endif
         }
         else if (change.Property == IconProperty)
         {

@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 #nullable enable
 
 using ShareX.HelpersLib;
@@ -138,3 +140,4 @@ internal static unsafe partial class RegionCaptureFixedScale
     [LibraryImport("comctl32.dll")]
     private static partial nint DefSubclassProc(IntPtr hwnd, uint message, nuint wParam, nint lParam);
 }
+#endif

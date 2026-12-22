@@ -31,10 +31,14 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Tools.Controls;
 using SkiaSharp;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using DrawingPoint = System.Drawing.Point;
 using DrawingRectangle = System.Drawing.Rectangle;
 
@@ -87,15 +91,27 @@ public partial class ClassicRulerWindow : Window
             return;
         }
 
-        int left = screens.Min(screen => screen.Bounds.X);
-        int top = screens.Min(screen => screen.Bounds.Y);
-        int right = screens.Max(screen => screen.Bounds.Right);
-        int bottom = screens.Max(screen => screen.Bounds.Bottom);
+#if MACOS
+        // One window cannot span displays with separate Spaces, so the ruler covers the display under the cursor.
+        DrawingPoint cursor = CaptureHelpers.GetCursorPosition();
+        screens = [Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y)) ?? screens[0]];
+#endif
+
+        int left = screens.Min(screen => screen.GetPixelBounds().X);
+        int top = screens.Min(screen => screen.GetPixelBounds().Y);
+        int right = screens.Max(screen => screen.GetPixelBounds().Right);
+        int bottom = screens.Max(screen => screen.GetPixelBounds().Bottom);
         _screenBounds = new PixelRect(left, top, right - left, bottom - top);
 
-        using (SKBitmap capture = WindowsImageInterop.Capture(new DrawingRectangle(left, top, _screenBounds.Width, _screenBounds.Height)))
+        DrawingRectangle area = new(left, top, _screenBounds.Width, _screenBounds.Height);
+#if WINDOWS
+        SKBitmap screen = WindowsImageInterop.Capture(area);
+#else
+        SKBitmap screen = MacOSScreenCapture.Capture(area, false);
+#endif
+        using (screen)
         {
-            _screenshot = BitmapConversionHelpers.ToAvaloniBitmap(capture);
+            _screenshot = BitmapConversionHelpers.ToAvaloniBitmap(screen);
         }
 
         _screenshotImage.Source = _screenshot;
@@ -103,14 +119,15 @@ public partial class ClassicRulerWindow : Window
         _screenshotImage.Height = _screenBounds.Height;
 
         PixelRect[] monitors = screens
-            .Select(screen => new PixelRect(screen.Bounds.X - left, screen.Bounds.Y - top, screen.Bounds.Width, screen.Bounds.Height))
+            .Select(screen => screen.GetPixelBounds())
+            .Select(bounds => new PixelRect(bounds.X - left, bounds.Y - top, bounds.Width, bounds.Height))
             .ToArray();
         _overlay.Initialize(_screenshot, _screenBounds.Position, monitors, _options);
 
         // Set the position once while the window is still small, so Windows picks the DPI of the monitor at
         // the desktop origin. Moving it again after it spans several monitors can change Avalonia's scale.
-        double scaling = Screens.ScreenFromPoint(_screenBounds.Position)?.Scaling ?? screens[0].Scaling;
-        Position = _screenBounds.Position;
+        double scaling = Screens.ScreenFromPixel(_screenBounds.Position)?.GetPixelScaling() ?? screens[0].GetPixelScaling();
+        this.SetPixelPosition(_screenBounds.Position);
         ApplyPixelSize(scaling);
     }
 
@@ -122,9 +139,14 @@ public partial class ClassicRulerWindow : Window
             return;
         }
 
-        double scaling = GetRenderScaling();
+        double scaling = this.GetPixelScaling();
         ApplyPixelSize(scaling);
         Helpers.EnsureWindowPosition(this, _screenBounds.X, _screenBounds.Y);
+#if MACOS
+        // AppKit keeps ordinary windows below the menu bar, so the native window is placed once it exists.
+        PixelRect points = DesktopCoordinates.FromPixels(_screenBounds);
+        MacOSNative.MakeOverlay(TryGetPlatformHandle()!.Handle, points.X, points.Y, points.Width, points.Height);
+#endif
         _pixelTransform.LayoutTransform = new ScaleTransform(1 / scaling, 1 / scaling);
         _overlay.HudScale = scaling;
 
@@ -150,6 +172,10 @@ public partial class ClassicRulerWindow : Window
         try
         {
             IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+#if MACOS
+            // Window lists identify windows by window server number, not by NSWindow pointer.
+            if (handle != IntPtr.Zero) handle = (IntPtr)MacOSNative.GetWindowNumber(handle);
+#endif
             IReadOnlyList<DrawingRectangle> windows = await Task.Run(() => getWindowRectangles(handle));
 
             if (!_closed)
@@ -167,12 +193,6 @@ public partial class ClassicRulerWindow : Window
     {
         Width = _screenBounds.Width / scaling;
         Height = _screenBounds.Height / scaling;
-    }
-
-    private double GetRenderScaling()
-    {
-        double scaling = RenderScaling;
-        return double.IsFinite(scaling) && scaling > 0 ? scaling : 1;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

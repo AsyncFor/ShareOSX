@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using Avalonia;
 using SharpGen.Runtime;
 using Vortice;
@@ -118,3 +120,4 @@ internal sealed class WindowsVideoPresenter : IDisposable
         _device?.Dispose();
     }
 }
+#endif

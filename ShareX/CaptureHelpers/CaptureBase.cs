@@ -58,6 +58,11 @@ namespace ShareX
         {
             try
             {
+#if MACOS
+                // Before the delay and before any window is hidden.
+                if (!ScreenCapturePermission.Check()) return;
+
+#endif
                 if (taskSettings.CaptureSettings.ScreenshotDelay > 0)
                 {
                     int delay = (int)(taskSettings.CaptureSettings.ScreenshotDelay * 1000);
@@ -81,7 +86,9 @@ namespace ShareX
         private async Task CaptureInternalAsync(TaskSettings taskSettings, bool autoHideForm)
         {
             bool wait = false;
+#if WINDOWS
             bool showDesktopIcons = false;
+#endif
             bool showMainForm = false;
 
             if (taskSettings.GeneralSettings.ToastWindowAutoHide)
@@ -89,12 +96,14 @@ namespace ShareX
                 await NotificationWindow.CloseActiveWindowAsync();
             }
 
+#if WINDOWS
             if (taskSettings.CaptureSettings.CaptureAutoHideDesktopIcons && !CaptureHelpers.IsActiveWindowFullscreen() && DesktopIconManager.AreDesktopIconsVisible())
             {
                 DesktopIconManager.SetDesktopIconsVisibility(false);
                 showDesktopIcons = true;
                 wait = true;
             }
+#endif
 
             if (autoHideForm && AllowAutoHideForm)
             {
@@ -121,10 +130,12 @@ namespace ShareX
             }
             finally
             {
+#if WINDOWS
                 if (showDesktopIcons)
                 {
                     DesktopIconManager.SetDesktopIconsVisibility(true);
                 }
+#endif
 
                 if (showMainForm)
                 {
@@ -164,7 +175,11 @@ namespace ShareX
 
         protected TaskMetadata CreateMetadata(Rectangle insideRect)
         {
+#if WINDOWS
             return CreateMetadata(insideRect, "explorer");
+#else
+            return CreateMetadata(insideRect, "Finder");
+#endif
         }
 
         protected TaskMetadata CreateMetadata(Rectangle insideRect, string ignoreProcess)
@@ -174,7 +189,7 @@ namespace ShareX
             IntPtr handle = NativeMethods.GetForegroundWindow();
             WindowInfo windowInfo = new WindowInfo(handle);
 
-            if ((ignoreProcess == null || !windowInfo.ProcessName.Equals(ignoreProcess, StringComparison.OrdinalIgnoreCase)) &&
+            if ((ignoreProcess == null || !string.Equals(windowInfo.ProcessName, ignoreProcess, StringComparison.OrdinalIgnoreCase)) &&
                 (insideRect.IsEmpty || windowInfo.Rectangle.Contains(insideRect)))
             {
                 metadata.UpdateInfo(windowInfo);

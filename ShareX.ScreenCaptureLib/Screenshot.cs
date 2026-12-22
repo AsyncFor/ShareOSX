@@ -36,6 +36,8 @@ namespace ShareX.ScreenCaptureLib
         public bool CaptureClientArea { get; set; } = false;
         public bool RemoveOutsideScreenArea { get; set; } = true;
         public bool CaptureShadow { get; set; } = false;
+        // The next three only affect Windows: macOS draws its own window shadow, has no taskbar to hide
+        // and ScreenCaptureKit already returns sRGB. They stay so settings can be applied on both systems.
         public int ShadowOffset { get; set; } = 20;
         public bool AutoHideTaskbar { get; set; } = false;
         public bool HDRScreenshotColorCorrection { get; set; } = false;
@@ -73,6 +75,7 @@ namespace ShareX.ScreenCaptureLib
                     rect = CaptureHelpers.GetWindowRectangle(handle);
                 }
 
+#if WINDOWS
                 bool isTaskbarHide = false;
 
                 try
@@ -91,6 +94,9 @@ namespace ShareX.ScreenCaptureLib
                         NativeMethods.SetTaskbarVisibility(true);
                     }
                 }
+#else
+                return CaptureRectangle(rect);
+#endif
             }
 
             return null;
@@ -110,6 +116,7 @@ namespace ShareX.ScreenCaptureLib
             return CaptureRectangle(bounds);
         }
 
+#if WINDOWS
         private Bitmap CaptureRectangleNative(Rectangle rect, bool captureCursor = false)
         {
             IntPtr handle = NativeMethods.GetDesktopWindow();
@@ -163,6 +170,60 @@ namespace ShareX.ScreenCaptureLib
                 catch (Exception exception) { DebugHelper.WriteException(exception, "Cursor capture failed."); }
             }
             : null, handle);
+        }
+#else
+        private Bitmap CaptureRectangleNative(Rectangle rect, bool captureCursor = false)
+        {
+            return MacOSScreenCapture.Capture(rect, captureCursor);
+        }
+#endif
+
+        /// <summary>
+        /// Copies <paramref name="source"/> onto <paramref name="destination"/> at <paramref name="offset"/> as opaque
+        /// pixels, except where a pixel in the source's corner squares or outer edge is not opaque in the destination, so
+        /// the rounded corners and the translucent Windows 11 border keep their transparency instead of the desktop
+        /// behind them. Translucent window content such as acrylic is taken from the source, because annotations may
+        /// cover it.
+        /// </summary>
+        internal static void CopyOpaquePixels(Bitmap source, Bitmap destination, Point offset)
+        {
+            // Covers the 8 px Windows 11 corner radius up to 400% scaling.
+            const int maxCornerSize = 32;
+            const int edgeSize = 2;
+            int cornerSize = Math.Min(maxCornerSize, Math.Min(source.Width, source.Height) / 2);
+
+            Rectangle area = Rectangle.Intersect(new Rectangle(offset, new Size(source.Width, source.Height)),
+                new Rectangle(0, 0, destination.Width, destination.Height));
+
+            if (area.IsEmpty)
+            {
+                return;
+            }
+
+            using (SkiaPixelBuffer sourceBuffer = new SkiaPixelBuffer(source, true, PixelAccess.ReadOnly))
+            using (SkiaPixelBuffer destinationBuffer = new SkiaPixelBuffer(destination, true))
+            {
+                for (int y = area.Top; y < area.Bottom; y++)
+                {
+                    int sourceY = y - offset.Y;
+                    bool cornerRow = sourceY < cornerSize || sourceY >= source.Height - cornerSize;
+                    bool edgeRow = sourceY < edgeSize || sourceY >= source.Height - edgeSize;
+
+                    for (int x = area.Left; x < area.Right; x++)
+                    {
+                        int sourceX = x - offset.X;
+                        bool keepTransparency = edgeRow || sourceX < edgeSize || sourceX >= source.Width - edgeSize ||
+                            (cornerRow && (sourceX < cornerSize || sourceX >= source.Width - cornerSize));
+
+                        if (!keepTransparency || destinationBuffer.GetPixel(x, y).Alpha == 255)
+                        {
+                            ColorBgra color = sourceBuffer.GetPixel(sourceX, sourceY);
+                            color.Alpha = 255;
+                            destinationBuffer.SetPixel(x, y, color);
+                        }
+                    }
+                }
+            }
         }
     }
 }

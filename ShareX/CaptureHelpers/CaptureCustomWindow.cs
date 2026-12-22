@@ -40,7 +40,11 @@ namespace ShareX
 
             if (!string.IsNullOrEmpty(windowTitle))
             {
+#if WINDOWS
                 IntPtr hWnd = NativeMethods.SearchWindow(windowTitle);
+#else
+                IntPtr hWnd = SearchWindow(windowTitle);
+#endif
 
                 if (hWnd == IntPtr.Zero)
                 {
@@ -56,5 +60,34 @@ namespace ShareX
 
             return null;
         }
+#if MACOS
+
+        // Window titles first, then application names. Titles are only readable with Screen Recording permission.
+        private static IntPtr SearchWindow(string windowTitle)
+        {
+            IntPtr titleMatch = IntPtr.Zero;
+            IntPtr applicationMatch = IntPtr.Zero;
+
+            NativeMethods.EnumWindows((handle, _) =>
+            {
+                if (NativeMethods.GetWindowText(handle)?.Contains(windowTitle, StringComparison.InvariantCultureIgnoreCase) == true)
+                {
+                    titleMatch = handle;
+                    return false;
+                }
+
+                // Applications keep hidden helper windows, which must not win over the one on screen.
+                if (applicationMatch == IntPtr.Zero && NativeMethods.IsWindowVisible(handle) &&
+                    NativeMethods.GetClassName(handle)?.Contains(windowTitle, StringComparison.InvariantCultureIgnoreCase) == true)
+                {
+                    applicationMatch = handle;
+                }
+
+                return true;
+            }, IntPtr.Zero);
+
+            return titleMatch != IntPtr.Zero ? titleMatch : applicationMatch;
+        }
+#endif
     }
 }

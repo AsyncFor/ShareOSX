@@ -33,6 +33,10 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
+using ShareX.AvaloniaUI.Integration;
+#if !WINDOWS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -86,8 +90,14 @@ internal partial class ScreenRecorderBarWindow : Window
         {
             AddSource(Strings.ScreenRecorderBar_SystemAudio, AppIcons.Volume,
                 () => Capture.ScreenRecordSystemAudio, value => Capture.ScreenRecordSystemAudio = value,
+#if WINDOWS
                 () => Capture.ScreenRecordSystemAudioDeviceId, value => Capture.ScreenRecordSystemAudioDeviceId = value,
                 () => AudioCaptureDevices.GetSystemAudioDevices().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(),
+#else
+                // macOS records one system mix, so the default entry is the only choice.
+                () => "", _ => { },
+                () => [],
+#endif
                 () => AudioCaptureDevices.GetDefaultSystemAudioDevice()?.Name,
                 Strings.TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice, Strings.TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice);
             AddSource(Strings.ScreenRecorderBar_Microphone, AppIcons.Microphone,
@@ -120,12 +130,18 @@ internal partial class ScreenRecorderBarWindow : Window
         Deactivated += (_, _) => ClosePanel();
         Opened += (_, _) =>
         {
+#if WINDOWS
             IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (handle != IntPtr.Zero)
             {
                 WindowInfo info = new(handle);
                 info.ExStyle |= WindowStyles.WS_EX_TOOLWINDOW;
             }
+#else
+            // The region outline is above normal topmost windows, so the bar needs a matching level.
+            IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle != IntPtr.Zero) MacOSNative.PinWindow(handle, true);
+#endif
             ShowRegion();
             Dispatcher.UIThread.Post(PositionNearRegion, DispatcherPriority.Loaded);
         };
@@ -159,7 +175,12 @@ internal partial class ScreenRecorderBarWindow : Window
             DrawingRectangle rect = target.Rectangle;
             // FFmpeg's gdigrab rejects areas outside the desktop, so clip like StartRecording does.
             if (!_native) rect = DrawingRectangle.Intersect(rect, CaptureHelpers.GetScreenBounds());
-            if (!target.IsVisible || target.IsMinimized || !rect.IsValid())
+            bool unavailable = !target.IsVisible || !rect.IsValid();
+#if WINDOWS
+            // On macOS a minimized window is already reported as not visible.
+            unavailable |= target.IsMinimized;
+#endif
+            if (unavailable)
             {
                 ShowError(Strings.ScreenRecorderBar_TargetUnavailable);
                 return;
@@ -466,6 +487,7 @@ internal partial class ScreenRecorderBarWindow : Window
         _regionWindow.FindControl<RecordingRegionBorder>("RegionBorder")!.AccentBrush = Brushes.Goldenrod;
         _regionWindow.Show();
         // Keep the outline behind the interactive bar when the windows overlap.
+#if WINDOWS
         IntPtr barHandle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         IntPtr regionHandle = _regionWindow.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (barHandle != IntPtr.Zero && regionHandle != IntPtr.Zero)
@@ -473,6 +495,9 @@ internal partial class ScreenRecorderBarWindow : Window
             NativeMethods.SetWindowPos(regionHandle, barHandle, 0, 0, 0, 0,
                 SetWindowPosFlags.SWP_NOMOVE | SetWindowPosFlags.SWP_NOSIZE | SetWindowPosFlags.SWP_NOACTIVATE);
         }
+#else
+        Activate();
+#endif
     }
 
     private void ShowPanel(string id, string title, Func<Control> build)
@@ -502,37 +527,43 @@ internal partial class ScreenRecorderBarWindow : Window
     private void PositionNearRegion()
     {
         if (_closed || !IsVisible) return;
-        var screen = Screens.ScreenFromBounds(new PixelRect(RecordingRegion.X, RecordingRegion.Y, RecordingRegion.Width, RecordingRegion.Height)) ?? Screens.Primary;
+        var screen = Screens.ScreenFromPixels(new PixelRect(RecordingRegion.X, RecordingRegion.Y, RecordingRegion.Width, RecordingRegion.Height)) ?? Screens.Primary;
         if (screen == null) return;
-        PixelRect work = screen.WorkingArea;
-        double scaling = screen.Scaling;
+        PixelRect work = screen.GetPixelWorkingArea();
+        double scaling = screen.GetPixelScaling();
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
         int height = (int)Math.Ceiling(Bounds.Height * scaling);
         int gap = (int)Math.Ceiling(8 * scaling);
         int top = RecordingRegion.Top - height - gap;
-        // Regions at the screen's top edge keep the bar just inside that edge.
-        if (top < work.Y) top = Math.Max(RecordingRegion.Top, work.Y) + gap;
+        if (top < work.Y)
+        {
+            int below = RecordingRegion.Bottom + gap;
+            // macOS keeps the bar outside the region if there is room below it. Otherwise,
+            // regions at the screen's top edge keep the bar just inside that edge.
+            top = OperatingSystem.IsMacOS() && below + height <= work.Bottom ? below : Math.Max(RecordingRegion.Top, work.Y) + gap;
+        }
         int left = Math.Max(RecordingRegion.Left, work.X);
         int right = Math.Min(RecordingRegion.Right, work.Right);
         if (right <= left) { left = work.X; right = work.Right; }
-        Position = new PixelPoint(left + (right - left - width) / 2, top);
+        this.SetPixelPosition(new PixelPoint(left + (right - left - width) / 2, top));
         ClampToScreen();
     }
 
     private void ClampToScreen()
     {
         if (_closed || !IsVisible) return;
-        var screen = Screens.ScreenFromPoint(Position) ?? Screens.Primary;
+        PixelPoint position = this.GetPixelPosition();
+        var screen = Screens.ScreenFromPixel(position) ?? Screens.Primary;
         if (screen == null) return;
-        PixelRect work = screen.WorkingArea;
-        double scaling = screen.Scaling;
+        PixelRect work = screen.GetPixelWorkingArea();
+        double scaling = screen.GetPixelScaling();
         MaxWidth = Math.Max(280, work.Width / scaling - 16);
         PanelScroll.MaxHeight = Math.Max(100, work.Height / scaling - Toolbar.Bounds.Height - 110);
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
         int height = (int)Math.Ceiling(Bounds.Height * scaling);
-        PixelPoint clamped = new(Math.Clamp(Position.X, work.X, Math.Max(work.X, work.Right - width)),
-            Math.Clamp(Position.Y, work.Y, Math.Max(work.Y, work.Bottom - height)));
-        if (clamped != Position) Position = clamped;
+        PixelPoint clamped = new(Math.Clamp(position.X, work.X, Math.Max(work.X, work.Right - width)),
+            Math.Clamp(position.Y, work.Y, Math.Max(work.Y, work.Bottom - height)));
+        if (clamped != position) this.SetPixelPosition(clamped);
     }
 
     private Control SplitControl(string label, string icon, bool enabled, Action<bool> changed, Action open) =>

@@ -23,7 +23,11 @@
 
 #endregion License Information (GPL v3)
 
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#else
 using Microsoft.VisualBasic.FileIO;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -200,7 +204,17 @@ namespace ShareX.HelpersLib
 
             if (!Path.IsPathRooted(path)) // Is relative path?
             {
-                path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);
+                string basePath = AppDomain.CurrentDomain.BaseDirectory;
+
+#if MACOS
+                // The app bundle is signed and read-only, so only files which ship inside it are resolved there.
+                if (!File.Exists(Path.Combine(basePath, path)))
+                {
+                    basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "ShareX");
+                }
+#endif
+
+                path = Path.Combine(basePath, path);
             }
 
             return Path.GetFullPath(path);
@@ -221,6 +235,10 @@ namespace ShareX.HelpersLib
         public static string SanitizeFileName(string fileName, string replaceWith = "")
         {
             char[] invalidChars = Path.GetInvalidFileNameChars();
+#if MACOS
+            // Finder shows ':' as '/', and '\' separates folders in settings shared with Windows.
+            invalidChars = [.. invalidChars, '\\', ':'];
+#endif
             return SanitizeFileName(fileName, replaceWith, invalidChars);
         }
 
@@ -238,6 +256,11 @@ namespace ShareX.HelpersLib
 
         public static string SanitizePath(string path, string replaceWith = "")
         {
+#if MACOS
+            // Patterns saved on Windows use backslashes, which would become part of a file name here.
+            path = path.Replace('\\', '/');
+#endif
+
             string root = GetPathRoot(path);
 
             if (!string.IsNullOrEmpty(root))
@@ -251,23 +274,33 @@ namespace ShareX.HelpersLib
             return root + path;
         }
 
+        private static void ShellOpen(string path)
+        {
+#if MACOS
+            // UseShellExecute would run a file which has the executable permission instead of opening it.
+            using Process process = Process.Start("/usr/bin/open", [path]);
+#else
+            using (Process process = new Process())
+            {
+                ProcessStartInfo psi = new ProcessStartInfo()
+                {
+                    FileName = path,
+                    UseShellExecute = true
+                };
+
+                process.StartInfo = psi;
+                process.Start();
+            }
+#endif
+        }
+
         public static bool OpenFile(string filePath)
         {
             if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
             {
                 try
                 {
-                    using (Process process = new Process())
-                    {
-                        ProcessStartInfo psi = new ProcessStartInfo()
-                        {
-                            FileName = filePath,
-                            UseShellExecute = true
-                        };
-
-                        process.StartInfo = psi;
-                        process.Start();
-                    }
+                    ShellOpen(filePath);
 
                     DebugHelper.WriteLine("File opened: " + filePath);
 
@@ -291,24 +324,16 @@ namespace ShareX.HelpersLib
         {
             if (!string.IsNullOrEmpty(folderPath) && Directory.Exists(folderPath))
             {
+#if !MACOS
                 if (!folderPath.EndsWith(@"\"))
                 {
                     folderPath += @"\";
                 }
+#endif
 
                 try
                 {
-                    using (Process process = new Process())
-                    {
-                        ProcessStartInfo psi = new ProcessStartInfo()
-                        {
-                            FileName = folderPath,
-                            UseShellExecute = true
-                        };
-
-                        process.StartInfo = psi;
-                        process.Start();
-                    }
+                    ShellOpen(folderPath);
 
                     DebugHelper.WriteLine("Folder opened: " + folderPath);
 
@@ -403,13 +428,13 @@ namespace ShareX.HelpersLib
                     {
                         foreach (KeyValuePair<string, string> specialFolder in HelpersOptions.ShareXSpecialFolders)
                         {
-                            path = path.Replace(specialFolder.Value, $"%{specialFolder.Key}%", StringComparison.OrdinalIgnoreCase);
+                            path = ReplaceFolderPath(path, specialFolder.Value, specialFolder.Key);
                         }
                     }
 
                     foreach (Environment.SpecialFolder specialFolder in Helpers.GetEnums<Environment.SpecialFolder>())
                     {
-                        path = path.Replace(Environment.GetFolderPath(specialFolder), $"%{specialFolder}%", StringComparison.OrdinalIgnoreCase);
+                        path = ReplaceFolderPath(path, Environment.GetFolderPath(specialFolder), specialFolder.ToString());
                     }
                 }
                 catch (Exception e)
@@ -419,6 +444,25 @@ namespace ShareX.HelpersLib
             }
 
             return path;
+        }
+
+        private static string ReplaceFolderPath(string path, string folderPath, string name)
+        {
+            // Some special folders do not exist on every system.
+            if (string.IsNullOrEmpty(folderPath))
+            {
+                return path;
+            }
+
+#if MACOS
+            // Without drive letters, a folder such as /System can also appear in the middle of an unrelated path.
+            bool isInFolder = path.StartsWith(folderPath, StringComparison.OrdinalIgnoreCase) &&
+                (path.Length == folderPath.Length || path[folderPath.Length] == '/');
+
+            return isInFolder ? $"%{name}%" + path.Substring(folderPath.Length) : path;
+#else
+            return path.Replace(folderPath, $"%{name}%", StringComparison.OrdinalIgnoreCase);
+#endif
         }
 
         public static string ExpandFolderVariables(string path, bool supportCustomSpecialFolders = false)
@@ -441,6 +485,15 @@ namespace ShareX.HelpersLib
                     }
 
                     path = Environment.ExpandEnvironmentVariables(path);
+
+#if MACOS
+                    path = path.Replace('\\', '/');
+
+                    if (path == "~" || path.StartsWith("~/", StringComparison.Ordinal))
+                    {
+                        path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + path.Substring(1);
+                    }
+#endif
                 }
                 catch (Exception e)
                 {
@@ -687,7 +740,15 @@ namespace ShareX.HelpersLib
                 {
                     if (sendToRecycleBin)
                     {
+#if MACOS
+                        if (!MacOSNative.MoveToTrash(Path.GetFullPath(filePath)))
+                        {
+                            DebugHelper.WriteLine("Unable to move file to Trash: " + filePath);
+                            return false;
+                        }
+#else
                         FileSystem.DeleteFile(filePath, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+#endif
                     }
                     else
                     {

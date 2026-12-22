@@ -244,7 +244,11 @@ public sealed class StartScreenViewModel : INotifyPropertyChanged
 
     private void RefreshStartWithWindows()
     {
+#if MACOS
+        _startWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLogin;
+#else
         _startWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_Text;
+#endif
         _startWithWindowsEnabled = false;
 
         try
@@ -254,7 +258,11 @@ public sealed class StartScreenViewModel : INotifyPropertyChanged
 
             if (state == StartupState.DisabledByUser)
             {
+#if MACOS
+                _startWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLoginRequiresApproval;
+#else
                 _startWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text;
+#endif
             }
             else if (state == StartupState.DisabledByPolicy)
             {
@@ -266,7 +274,7 @@ public sealed class StartScreenViewModel : INotifyPropertyChanged
             }
             else
             {
-                _startWithWindowsEnabled = true;
+                _startWithWindowsEnabled = StartupManager.IsSupported;
             }
         }
         catch (Exception e)

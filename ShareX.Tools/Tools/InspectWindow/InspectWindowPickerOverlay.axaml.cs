@@ -28,6 +28,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using ShareX.AvaloniaUI.Integration;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 
 namespace ShareX.Tools;
@@ -46,8 +50,9 @@ public partial class InspectWindowPickerOverlay : Window
     public InspectWindowPickerOverlay(Screen screen, bool selectTopLevelWindow) : this()
     {
         Position = screen.Bounds.Position;
-        Width = screen.Bounds.Width / screen.Scaling;
-        Height = screen.Bounds.Height / screen.Scaling;
+        PixelRect bounds = screen.GetPixelBounds();
+        Width = bounds.Width / screen.GetPixelScaling();
+        Height = bounds.Height / screen.GetPixelScaling();
         Cursor = new Cursor(StandardCursorType.Cross);
 
         TextBlock? instruction = this.FindControl<TextBlock>("InstructionText");
@@ -60,7 +65,17 @@ public partial class InspectWindowPickerOverlay : Window
 
         PointerReleased += OnPointerReleased;
         KeyDown += OnKeyDown;
-        Opened += (_, _) => Focus();
+        Opened += (_, _) =>
+        {
+#if MACOS
+            // macOS keeps ordinary windows below the menu bar.
+            if (TryGetPlatformHandle() is { } handle)
+            {
+                MacOSNative.MakeOverlay(handle.Handle, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
+            }
+#endif
+            Focus();
+        };
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -77,11 +92,7 @@ public partial class InspectWindowPickerOverlay : Window
             return;
         }
 
-        Point position = e.GetPosition(this);
-        PixelPoint screenPoint = new(
-            Position.X + (int)Math.Round(position.X * RenderScaling),
-            Position.Y + (int)Math.Round(position.Y * RenderScaling));
-        TargetPicked?.Invoke(this, screenPoint);
+        TargetPicked?.Invoke(this, this.PointToPixel(e.GetPosition(this)));
         e.Handled = true;
     }
 

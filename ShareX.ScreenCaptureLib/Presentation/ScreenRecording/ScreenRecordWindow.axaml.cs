@@ -31,6 +31,9 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Integration;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -50,7 +53,6 @@ namespace ShareX.ScreenCaptureLib;
 
 public partial class ScreenRecordWindow : Window, IDisposable
 {
-    private const int BorderPixels = 1;
     private const int ToolbarGapPixels = 3;
     private const double TimerWidth = 112;
     private const double ActionButtonWidth = 86;
@@ -58,8 +60,17 @@ public partial class ScreenRecordWindow : Window, IDisposable
     private const int ActionButtonCount = 4;
     private const double ToolbarWidth = 461;
     private const double ToolbarHeight = 42;
+#if WINDOWS
+    private const int BorderPixels = 1;
     private const int RegionOr = 2;
     private const int RegionDiff = 4;
+#else
+    private static int BorderPixels => ScrollingCaptureRegionWindow.BorderPixels;
+
+    // macOS cannot cut a click-through hole out of a window, so the frame is its own window and this one is the toolbar.
+    private readonly ScrollingCaptureRegionWindow _frameWindow;
+    private PixelPoint _contentPosition;
+#endif
 
     private readonly int _captureWidth;
     private readonly int _captureHeight;
@@ -176,10 +187,30 @@ public partial class ScreenRecordWindow : Window, IDisposable
     }
 
     public DrawingRectangle RecordingRegion => new(
-        Position.X + _frameLeftPixels + BorderPixels,
-        Position.Y + _frameTopPixels + BorderPixels,
+        ContentPosition.X + _frameLeftPixels + BorderPixels,
+        ContentPosition.Y + _frameTopPixels + BorderPixels,
         _captureWidth,
         _captureHeight);
+
+    // Top left of the frame and toolbar together, in desktop pixels.
+#if WINDOWS
+    private PixelPoint ContentPosition
+    {
+        get => Position;
+        set => Position = value;
+    }
+#else
+    private PixelPoint ContentPosition
+    {
+        get => _contentPosition;
+        set
+        {
+            _contentPosition = value;
+            this.SetPixelPosition(new PixelPoint(value.X + _toolbarLeftPixels, value.Y + _toolbarTopPixels));
+            _frameWindow.SetRegion(RecordingRegion);
+        }
+    }
+#endif
 
     public ScreenRecordWindow()
         : this(new DrawingRectangle(0, 0, 640, 360))
@@ -194,8 +225,14 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
         InitializeComponent();
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
+#if WINDOWS
         Position = _initialPosition;
         ApplyToolWindowStyle();
+#else
+        _frameWindow = new ScrollingCaptureRegionWindow(regionRectangle) { AccentBrush = RegionBorder.AccentBrush };
+        RegionBorder.IsVisible = false;
+        ContentPosition = _initialPosition;
+#endif
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _refreshTimer.Tick += (_, _) => UpdateTimer();
@@ -243,7 +280,7 @@ public partial class ScreenRecordWindow : Window, IDisposable
         PositionChanged += OnPositionChanged;
         Closed += OnClosed;
 
-        ConfigureGeometry(1);
+        ConfigureGeometry(DesktopCoordinates.Scale);
         UpdateTimer();
         ChangeState(ScreenRecordState.Waiting);
     }
@@ -404,9 +441,12 @@ public partial class ScreenRecordWindow : Window, IDisposable
                     break;
                 case ScreenRecordState.Encoding:
                     Hide();
+#if MACOS
+                    _frameWindow.Hide();
+#endif
                     SetTrayMenuEnabled(false);
                     SetTrayText("ShareX - " + Strings.ScreenRecordForm_StartRecording_Encoding___);
-                    SetTrayIcon(TrayIconImage.CreateIconBytes(AppIcons.FileVideo));
+                    SetTrayIcon(TrayIconImage.CreateIconBytes(AppIcons.FileVideo), isTemplate: true);
                     break;
             }
         });
@@ -424,6 +464,7 @@ public partial class ScreenRecordWindow : Window, IDisposable
             }
 
             byte[] icon;
+            bool isTemplate = false;
             if (progress >= 0)
             {
                 try
@@ -439,14 +480,16 @@ public partial class ScreenRecordWindow : Window, IDisposable
                         return;
                     }
                     icon = TrayIconImage.CreateIconBytes(AppIcons.FileVideo);
+                    isTemplate = true;
                 }
             }
             else
             {
                 icon = TrayIconImage.CreateIconBytes(AppIcons.FileVideo);
+                isTemplate = true;
             }
 
-            SetTrayIcon(icon);
+            SetTrayIcon(icon, isTemplate);
             _lastIconStatus = progress;
         });
     }
@@ -605,12 +648,25 @@ public partial class ScreenRecordWindow : Window, IDisposable
     {
         double scaling = GetScreenScaling(_initialPosition);
         ConfigureGeometry(scaling);
+#if WINDOWS
         Helpers.EnsureWindowPosition(this, _initialPosition.X - _frameLeftPixels, _initialPosition.Y - _frameTopPixels);
         WindowGeometryLog.Record(this, "Screen recording frame",
             new DrawingRectangle(_initialPosition.X - _frameLeftPixels, _initialPosition.Y - _frameTopPixels, 0, 0));
         ApplyCaptureExclusion();
         ApplyNativeWindowRegion();
         Dispatcher.UIThread.Post(ApplyNativeWindowRegion, DispatcherPriority.Loaded);
+#else
+        _frameWindow.Show();
+
+        // Like the frame, the toolbar stays above the menu bar and Dock and follows full screen spaces.
+        IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (handle != IntPtr.Zero)
+        {
+            MacOSNative.PinWindow(handle, true);
+        }
+
+        ApplyCaptureExclusion();
+#endif
 
         if (ActivateWindow)
         {
@@ -625,7 +681,7 @@ public partial class ScreenRecordWindow : Window, IDisposable
             return;
         }
 
-        double scaling = GetScreenScaling(Position);
+        double scaling = GetScreenScaling(this.GetPixelPosition());
         if (Math.Abs(scaling - _windowScaling) > 0.001)
         {
             ConfigureGeometry(scaling);
@@ -638,8 +694,8 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
         try
         {
-            int recordingLeft = Position.X + _frameLeftPixels + BorderPixels;
-            int recordingTop = Position.Y + _frameTopPixels + BorderPixels;
+            int recordingLeft = ContentPosition.X + _frameLeftPixels + BorderPixels;
+            int recordingTop = ContentPosition.Y + _frameTopPixels + BorderPixels;
 
             _windowScaling = Math.Max(0.5, scaling);
 
@@ -654,10 +710,10 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
             // Put the toolbar above the region when it would not fit below it on the screen.
             bool toolbarAbove = false;
-            Avalonia.Platform.Screen? screen = Screens.ScreenFromPoint(new PixelPoint(recordingLeft, recordingTop));
+            Avalonia.Platform.Screen? screen = Screens.ScreenFromPixel(new PixelPoint(recordingLeft, recordingTop));
             if (screen != null)
             {
-                PixelRect workingArea = screen.WorkingArea;
+                PixelRect workingArea = screen.GetPixelWorkingArea();
                 int frameTop = recordingTop - BorderPixels;
                 int frameBottom = frameTop + frameHeightPixels;
                 bool fitsBelow = frameBottom + ToolbarGapPixels + toolbarHeightPixels <= workingArea.Bottom;
@@ -668,6 +724,11 @@ public partial class ScreenRecordWindow : Window, IDisposable
             _frameTopPixels = toolbarAbove ? toolbarHeightPixels + ToolbarGapPixels : 0;
             _toolbarTopPixels = toolbarAbove ? 0 : frameHeightPixels + ToolbarGapPixels;
 
+            PixelPoint centeredPosition = new(
+                recordingLeft - _frameLeftPixels - BorderPixels,
+                recordingTop - _frameTopPixels - BorderPixels);
+
+#if WINDOWS
             double frameLeft = _frameLeftPixels / _windowScaling;
             double frameTopOffset = _frameTopPixels / _windowScaling;
             double toolbarLeft = _toolbarLeftPixels / _windowScaling;
@@ -675,10 +736,6 @@ public partial class ScreenRecordWindow : Window, IDisposable
             double frameWidth = frameWidthPixels / _windowScaling;
             double frameHeight = frameHeightPixels / _windowScaling;
             double gap = ToolbarGapPixels / _windowScaling;
-
-            PixelPoint centeredPosition = new(
-                recordingLeft - _frameLeftPixels - BorderPixels,
-                recordingTop - _frameTopPixels - BorderPixels);
 
             if (Position != centeredPosition)
             {
@@ -699,6 +756,11 @@ public partial class ScreenRecordWindow : Window, IDisposable
             {
                 Dispatcher.UIThread.Post(ApplyNativeWindowRegion, DispatcherPriority.Loaded);
             }
+#else
+            Width = DisplayedToolbarWidth;
+            Height = ToolbarHeight;
+            ContentPosition = centeredPosition;
+#endif
         }
         finally
         {
@@ -708,9 +770,10 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
     private double GetScreenScaling(PixelPoint point)
     {
-        return Screens.ScreenFromPoint(point)?.Scaling ?? Screens.Primary?.Scaling ?? 1;
+        return Screens.ScreenFromPixel(point)?.GetPixelScaling() ?? Screens.Primary?.GetPixelScaling() ?? 1;
     }
 
+#if WINDOWS
     // Mark the frame as a tool window before it is first shown, and keep the style whenever Avalonia rewrites it.
     // Tools such as MicaForEveryone put a system backdrop on new windows as they appear unless they are tool windows,
     // which fills the transparent recording area.
@@ -786,6 +849,26 @@ public partial class ScreenRecordWindow : Window, IDisposable
         }
     }
 
+#else
+    private void ApplyCaptureExclusion()
+    {
+        if (!ExcludeFromCapture)
+        {
+            return;
+        }
+
+        // ScreenCaptureKit on recent macOS may ignore this, so the recorder also excludes ShareX windows itself.
+        foreach (Window window in new Window[] { this, _frameWindow })
+        {
+            IntPtr handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle != IntPtr.Zero)
+            {
+                MacOSNative.ExcludeFromCapture(handle, true);
+            }
+        }
+    }
+#endif
+
     private void OnTimerPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (Status is not (ScreenRecordingStatus.Waiting or ScreenRecordingStatus.Paused) ||
@@ -795,8 +878,8 @@ public partial class ScreenRecordWindow : Window, IDisposable
         }
 
         _dragging = true;
-        _dragPointerOrigin = this.PointToScreen(e.GetPosition(this));
-        _dragWindowOrigin = Position;
+        _dragPointerOrigin = this.PointToPixel(e.GetPosition(this));
+        _dragWindowOrigin = ContentPosition;
         e.Pointer.Capture(TimerDragHandle);
         e.Handled = true;
     }
@@ -808,7 +891,7 @@ public partial class ScreenRecordWindow : Window, IDisposable
             return;
         }
 
-        PixelPoint pointer = this.PointToScreen(e.GetPosition(this));
+        PixelPoint pointer = this.PointToPixel(e.GetPosition(this));
         PixelPoint candidate = new(
             _dragWindowOrigin.X + pointer.X - _dragPointerOrigin.X,
             _dragWindowOrigin.Y + pointer.Y - _dragPointerOrigin.Y);
@@ -820,12 +903,12 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
         if (CaptureHelpers.GetScreenBounds().Contains(recordingRegion))
         {
-            Position = candidate;
+            ContentPosition = candidate;
         }
         else
         {
             _dragPointerOrigin = pointer;
-            _dragWindowOrigin = Position;
+            _dragWindowOrigin = ContentPosition;
         }
 
         e.Handled = true;
@@ -847,6 +930,9 @@ public partial class ScreenRecordWindow : Window, IDisposable
     private void SetRecordingAccent(IBrush brush)
     {
         RegionBorder.AccentBrush = brush;
+#if MACOS
+        _frameWindow.AccentBrush = brush;
+#endif
         StatusIndicator.Background = brush;
     }
 
@@ -858,8 +944,12 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
     private void SetTrayText(string text) => _trayIcon.ToolTipText = text.Truncate(63);
 
-    private void SetTrayIcon(byte[] icon)
+    // A template icon is tinted by macOS to match the menu bar. Colored icons must not be.
+    private void SetTrayIcon(byte[] icon, bool isTemplate = false)
     {
+#if MACOS
+        MacOSProperties.SetIsTemplateIcon(_trayIcon, isTemplate);
+#endif
         using MemoryStream stream = new(icon, false);
         _trayIcon.Icon = new WindowIcon(stream);
     }
@@ -907,6 +997,9 @@ public partial class ScreenRecordWindow : Window, IDisposable
             AbortRecording();
         }
 
+#if MACOS
+        _frameWindow.Close();
+#endif
         Dispose();
     }
 
@@ -915,6 +1008,7 @@ public partial class ScreenRecordWindow : Window, IDisposable
         Dispatcher.UIThread.Post(action);
     }
 
+#if WINDOWS
     private static void DeleteRegion(IntPtr region)
     {
         if (region != IntPtr.Zero)
@@ -934,4 +1028,5 @@ public partial class ScreenRecordWindow : Window, IDisposable
 
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(IntPtr windowHandle, IntPtr regionHandle, bool redraw);
+#endif
 }

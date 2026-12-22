@@ -43,12 +43,14 @@ internal interface ITrayIconService : IDisposable
     void SetIcon(byte[] iconBytes);
 }
 
-/// <summary>Desktop tray adapter; Windows retains its additional mouse actions.</summary>
+/// <summary>
+/// Tray icon. Windows has separate mouse actions and ShareX's own menu; on macOS a click on the menu bar icon
+/// opens the native menu.
+/// </summary>
 internal sealed class DesktopTrayIconService : ITrayIconService
 {
-    private readonly WindowsTrayIcon? _windowsIcon;
-    private readonly Avalonia.Controls.TrayIcon? _avaloniaIcon;
-    private readonly IDisposable? _avaloniaIconRegistration;
+#if WINDOWS
+    private readonly WindowsTrayIcon _windowsIcon;
     private readonly Avalonia.Threading.DispatcherTimer _singleClickTimer;
     private int _leftClickCount;
     private bool _disposed;
@@ -57,56 +59,33 @@ internal sealed class DesktopTrayIconService : ITrayIconService
 
     public bool Visible
     {
-        get => _windowsIcon?.Visible ?? _avaloniaIcon!.IsVisible;
-        set { if (_windowsIcon != null) _windowsIcon.Visible = value; else _avaloniaIcon!.IsVisible = value; }
+        get => _windowsIcon.Visible;
+        set => _windowsIcon.Visible = value;
     }
     public string ToolTipText
     {
-        get => _windowsIcon?.ToolTipText ?? _avaloniaIcon!.ToolTipText ?? string.Empty;
-        set { if (_windowsIcon != null) _windowsIcon.ToolTipText = value; else _avaloniaIcon!.ToolTipText = value; }
+        get => _windowsIcon.ToolTipText;
+        set => _windowsIcon.ToolTipText = value;
     }
 
     public DesktopTrayIconService(IHotkeyHost host, byte[] icon, string text, bool visible)
     {
-        _singleClickTimer = new Avalonia.Threading.DispatcherTimer
-        {
-            Interval = OperatingSystem.IsWindows() ? WindowsTrayIcon.DoubleClickTime :
-                Avalonia.Application.Current?.PlatformSettings?.GetDoubleTapTime(Avalonia.Input.PointerType.Mouse) ?? TimeSpan.FromMilliseconds(500)
-        };
+        _singleClickTimer = new Avalonia.Threading.DispatcherTimer { Interval = WindowsTrayIcon.DoubleClickTime };
         _singleClickTimer.Tick += OnSingleClickTimerTick;
-        if (OperatingSystem.IsWindows())
-        {
-            _windowsIcon = new WindowsTrayIcon(host);
-            _windowsIcon.MouseDown += OnMouseDown;
-            _windowsIcon.MouseUp += OnMouseUp;
-        }
-        else
-        {
-            _avaloniaIcon = new Avalonia.Controls.TrayIcon { Menu = new Avalonia.Controls.NativeMenu(), IsVisible = false };
-            _avaloniaIcon.Clicked += OnAvaloniaClick;
-            _avaloniaIcon.Menu.Opening += (_, _) => BuildNativeMenu(_avaloniaIcon.Menu, new MainMenuBuilder(true).BuildTrayMenu());
-        }
+        _windowsIcon = new WindowsTrayIcon(host);
+        _windowsIcon.MouseDown += OnMouseDown;
+        _windowsIcon.MouseUp += OnMouseUp;
         ToolTipText = text;
         SetIcon(icon);
-        if (_avaloniaIcon != null) _avaloniaIconRegistration = DesktopServices.RegisterTrayIcon(_avaloniaIcon);
         Visible = visible;
     }
 
-    public void SetIcon(byte[] bytes)
-    {
-        if (_windowsIcon != null) _windowsIcon.SetIcon(bytes);
-        else
-        {
-            using MemoryStream stream = new(bytes, writable: false);
-            _avaloniaIcon!.Icon = new Avalonia.Controls.WindowIcon(stream);
-        }
-    }
+    public void SetIcon(byte[] bytes) => _windowsIcon.SetIcon(bytes);
 
     private void OnMouseDown(InputMouseButton button)
     {
         if (button == InputMouseButton.Right) RightButtonDown?.Invoke();
     }
-    private void OnAvaloniaClick(object? sender, EventArgs e) => OnMouseUp(InputMouseButton.Left);
 
     private async void OnMouseUp(InputMouseButton button)
     {
@@ -153,6 +132,54 @@ internal sealed class DesktopTrayIconService : ITrayIconService
         }
     }
 
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _singleClickTimer.Stop();
+        _singleClickTimer.Tick -= OnSingleClickTimerTick;
+        _windowsIcon.MouseDown -= OnMouseDown;
+        _windowsIcon.MouseUp -= OnMouseUp;
+        _windowsIcon.Dispose();
+    }
+#else
+    private readonly Avalonia.Controls.TrayIcon _avaloniaIcon;
+    private readonly IDisposable _avaloniaIconRegistration;
+    private bool _disposed;
+
+    // Every click on the menu bar icon opens the menu, so there are no separate mouse actions to report.
+    public event Action? RightButtonDown { add { } remove { } }
+    public event Action? RightButtonUp { add { } remove { } }
+
+    public bool Visible
+    {
+        get => _avaloniaIcon.IsVisible;
+        set => _avaloniaIcon.IsVisible = value;
+    }
+    public string ToolTipText
+    {
+        get => _avaloniaIcon.ToolTipText ?? string.Empty;
+        set => _avaloniaIcon.ToolTipText = value;
+    }
+
+    public DesktopTrayIconService(IHotkeyHost host, byte[] icon, string text, bool visible)
+    {
+        Avalonia.Controls.NativeMenu menu = new();
+        // NeedsUpdate is the only menu event whose item changes are applied before the menu is shown.
+        menu.NeedsUpdate += (_, _) => BuildNativeMenu(menu, new MainMenuBuilder(true).BuildTrayMenu());
+        _avaloniaIcon = new Avalonia.Controls.TrayIcon { Menu = menu, IsVisible = false };
+        ToolTipText = text;
+        SetIcon(icon);
+        _avaloniaIconRegistration = DesktopServices.RegisterTrayIcon(_avaloniaIcon);
+        Visible = visible;
+    }
+
+    public void SetIcon(byte[] bytes)
+    {
+        using MemoryStream stream = new(bytes, writable: false);
+        _avaloniaIcon.Icon = new Avalonia.Controls.WindowIcon(stream);
+    }
+
     private static void BuildNativeMenu(Avalonia.Controls.NativeMenu menu, System.Collections.Generic.IReadOnlyList<MainMenuEntry> entries)
     {
         menu.Items.Clear();
@@ -160,27 +187,53 @@ internal sealed class DesktopTrayIconService : ITrayIconService
         {
             if (!entry.IsVisible) continue;
             if (entry.IsSeparator) { menu.Items.Add(new Avalonia.Controls.NativeMenuItemSeparator()); continue; }
-            Avalonia.Controls.NativeMenuItem item = new(entry.Header) { IsEnabled = entry.IsEnabled, IsChecked = entry.IsChecked };
+            Avalonia.Controls.NativeMenuItem item = new(entry.Header)
+            {
+                IsEnabled = entry.IsEnabled,
+                // Without a toggle type the check mark is not drawn.
+                ToggleType = entry.ToggleType switch
+                {
+                    MainMenuToggleType.CheckBox => Avalonia.Controls.MenuItemToggleType.CheckBox,
+                    MainMenuToggleType.Radio => Avalonia.Controls.MenuItemToggleType.Radio,
+                    _ => Avalonia.Controls.MenuItemToggleType.None
+                },
+                IsChecked = entry.IsChecked
+            };
+            if (entry.BitmapIcon != null)
+            {
+                using MemoryStream stream = new(entry.BitmapIcon, writable: false);
+                item.Icon = new Avalonia.Media.Imaging.Bitmap(stream);
+            }
             if (entry.CreateChildren != null)
             {
-                item.Menu = new Avalonia.Controls.NativeMenu();
-                item.Menu.Opening += (_, _) => BuildNativeMenu(item.Menu, entry.CreateChildren());
+                Avalonia.Controls.NativeMenu submenu = new();
+                submenu.NeedsUpdate += (_, _) => BuildNativeMenu(submenu, entry.CreateChildren());
+                item.Menu = submenu;
             }
             else if (entry.CreateCategories != null)
             {
-                item.Menu = new Avalonia.Controls.NativeMenu();
-                item.Menu.Opening += (_, _) =>
+                Avalonia.Controls.NativeMenu submenu = new();
+                submenu.NeedsUpdate += (_, _) =>
                 {
-                    item.Menu.Items.Clear();
+                    submenu.Items.Clear();
                     foreach (MainMenuCategory category in entry.CreateCategories())
                     {
                         Avalonia.Controls.NativeMenuItem categoryItem = new(category.Header) { Menu = new Avalonia.Controls.NativeMenu() };
                         BuildNativeMenu(categoryItem.Menu, category.Entries);
-                        item.Menu.Items.Add(categoryItem);
+                        submenu.Items.Add(categoryItem);
                     }
                 };
+                item.Menu = submenu;
             }
-            else item.Click += async (_, _) => { if (entry.ExecuteAsync != null) await entry.ExecuteAsync(); };
+            else
+            {
+                item.Click += async (_, _) =>
+                {
+                    if (entry.ExecuteAsync != null) await entry.ExecuteAsync();
+                    // Like the Windows tray menu, keep the settings that the menu changed.
+                    if (!ApplicationLifecycle.IsClosing) SettingManager.SaveAllSettingsAsync();
+                };
+            }
             menu.Items.Add(item);
         }
     }
@@ -189,18 +242,7 @@ internal sealed class DesktopTrayIconService : ITrayIconService
     {
         if (_disposed) return;
         _disposed = true;
-        _singleClickTimer.Stop();
-        _singleClickTimer.Tick -= OnSingleClickTimerTick;
-        if (_windowsIcon != null)
-        {
-            _windowsIcon.MouseDown -= OnMouseDown;
-            _windowsIcon.MouseUp -= OnMouseUp;
-            _windowsIcon.Dispose();
-        }
-        if (_avaloniaIcon != null)
-        {
-            _avaloniaIcon.Clicked -= OnAvaloniaClick;
-            _avaloniaIconRegistration?.Dispose();
-        }
+        _avaloniaIconRegistration.Dispose();
     }
+#endif
 }

@@ -29,6 +29,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ShareX.AvaloniaUI.MacOS;
 using ShareX.ImageEditor.Core.Annotations;
 using ShareX.ImageEditor.Integration;
 using ShareX.ImageEditor.Localization;
@@ -416,16 +417,33 @@ namespace ShareX.ImageEditor.Presentation.Views
             }
         }
 
-        private Point? GetCursorScreenCenterInView()
+        /// <summary>Screen under the mouse cursor, or null when it cannot be determined.</summary>
+        private static Screen? GetCursorScreen(TopLevel? topLevel)
         {
-            TopLevel? topLevel = TopLevel.GetTopLevel(this);
-            if (topLevel == null || !GetCursorPos(out NativePoint cursorPosition))
+            PixelPoint position;
+            if (OperatingSystem.IsWindows() && GetCursorPos(out NativePoint cursorPosition))
+            {
+                position = new PixelPoint(cursorPosition.X, cursorPosition.Y);
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                // Avalonia places macOS screens in display points, the space the cursor position is reported in.
+                MacOSNative.GetCursorPosition(out double x, out double y);
+                position = new PixelPoint((int)Math.Floor(x), (int)Math.Floor(y));
+            }
+            else
             {
                 return null;
             }
 
-            Screen? screen = topLevel.Screens?.ScreenFromPoint(new PixelPoint(cursorPosition.X, cursorPosition.Y));
-            if (screen == null)
+            return topLevel?.Screens?.ScreenFromPoint(position);
+        }
+
+        private Point? GetCursorScreenCenterInView()
+        {
+            TopLevel? topLevel = TopLevel.GetTopLevel(this);
+            Screen? screen = GetCursorScreen(topLevel);
+            if (topLevel == null || screen == null)
             {
                 return null;
             }
@@ -444,15 +462,8 @@ namespace ShareX.ImageEditor.Presentation.Views
         private Point? GetCursorScreenCenter(Visual relativeTo)
         {
             TopLevel? topLevel = TopLevel.GetTopLevel(this);
-            if (topLevel == null || !GetCursorPos(out NativePoint cursorPosition))
-            {
-                return null;
-            }
-
-            Screens? screens = topLevel.Screens;
-            Screen? screen = screens?.ScreenFromPoint(
-                new PixelPoint(cursorPosition.X, cursorPosition.Y));
-            if (screen == null)
+            Screen? screen = GetCursorScreen(topLevel);
+            if (topLevel == null || screen == null)
             {
                 return null;
             }

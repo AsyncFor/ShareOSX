@@ -134,6 +134,37 @@ ShareX is available from the official website, GitHub releases, Microsoft Store 
 
 For the safest download options, use the official links below.
 
+## macOS
+
+ShareX can be built for macOS from source.
+
+Requirements:
+
+* macOS 14 or newer
+* [.NET 11 SDK](https://dotnet.microsoft.com/download)
+* Xcode command line tools (`xcode-select --install`)
+
+Build `artifacts/macos/ShareX.app` with:
+
+```sh
+Scripts/build-macos.sh [arm64|x64] [Debug|Release]
+```
+
+The application is signed ad hoc unless `SHAREX_SIGN_IDENTITY` names a code signing identity. macOS forgets granted permissions when an ad hoc signed build changes, so use a stable identity if you rebuild often.
+
+Grant these permissions in System Settings > Privacy & Security when macOS asks for them:
+
+* Screen Recording: screenshots and screen recording
+* Accessibility: features that control other windows or send keyboard and mouse input, such as scrolling capture
+* Microphone and Camera: only when they are used in a screen recording
+
+The following features are not available on macOS:
+
+* Borderless window
+* Always on top for windows of other applications
+* Shell context menu
+* Automatic updates
+
 ## Links
 * Official website: https://getsharex.com
 * Downloads: https://getsharex.com/downloads

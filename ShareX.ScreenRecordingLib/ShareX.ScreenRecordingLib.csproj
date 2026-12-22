@@ -1,16 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows10.0.22621.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
+    <TargetFramework>$(ShareXWindowsSdkTargetFramework)</TargetFramework>
+    <SupportedOSPlatformVersion Condition="'$(ShareXTargetOS)' == 'windows'">10.0.22621.0</SupportedOSPlatformVersion>
     <OutputType>Library</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Description>Windows-native GPU screen recording and WASAPI audio capture</Description>
+    <Description>Native GPU screen recording and audio capture</Description>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(ShareXTargetOS)' == 'windows'">
     <PackageReference Include="Vortice.Direct3D11" />
     <PackageReference Include="Vortice.MediaFoundation" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
+    <!-- Windows capture and encoding. MacOS\ has the counterparts; the audio mixer is shared. -->
+    <Compile Remove="ScreenRecorder.cs;AudioCaptureDevices.cs;CameraCaptureDevices.cs" />
+    <Compile Remove="Audio\WasapiCapture.cs;Encoding\**;Native\**;Video\**" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ShareX.HelpersLib\ShareX.HelpersLib.csproj" />

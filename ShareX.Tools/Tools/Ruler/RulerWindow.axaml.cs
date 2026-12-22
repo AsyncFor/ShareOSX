@@ -29,9 +29,14 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.Tools.Controls;
 using ShareX.Tools.Ruler;
+#if MACOS
+using ShareX.AvaloniaUI.MacOS;
+using ShareX.HelpersLib;
+#endif
 
 namespace ShareX.Tools;
 
@@ -73,19 +78,34 @@ public partial class RulerWindow : Window
             return;
         }
 
-        int left = screens.Min(screen => screen.Bounds.X);
-        int top = screens.Min(screen => screen.Bounds.Y);
-        int right = screens.Max(screen => screen.Bounds.Right);
-        int bottom = screens.Max(screen => screen.Bounds.Bottom);
+#if MACOS
+        // One window cannot span displays with separate Spaces, so the ruler covers the display under the cursor.
+        System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
+        screens = [Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y)) ?? screens[0]];
+#endif
+
+        int left = screens.Min(screen => screen.GetPixelBounds().X);
+        int top = screens.Min(screen => screen.GetPixelBounds().Y);
+        int right = screens.Max(screen => screen.GetPixelBounds().Right);
+        int bottom = screens.Max(screen => screen.GetPixelBounds().Bottom);
         PixelRect bounds = new(left, top, right - left, bottom - top);
-        double scaling = Screens.ScreenFromPoint(bounds.Position)?.Scaling ?? screens[0].Scaling;
+        double scaling = Screens.ScreenFromPixel(bounds.Position)?.GetPixelScaling() ?? screens[0].GetPixelScaling();
 
         ScreenPixelBuffer screenPixelBuffer = ScreenPixelBuffer.Capture(bounds);
         _overlay.SetScreenPixelBuffer(screenPixelBuffer);
 
-        Position = bounds.Position;
+        this.SetPixelPosition(bounds.Position);
         Width = bounds.Width / scaling;
         Height = bounds.Height / scaling;
+
+#if MACOS
+        // AppKit keeps ordinary windows below the menu bar, so the native window is placed once it exists.
+        Opened += (_, _) =>
+        {
+            PixelRect points = DesktopCoordinates.FromPixels(bounds);
+            MacOSNative.MakeOverlay(TryGetPlatformHandle()!.Handle, points.X, points.Y, points.Width, points.Height);
+        };
+#endif
     }
 
     private async Task CopyMeasurementAsync()

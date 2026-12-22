@@ -64,7 +64,12 @@ namespace ShareX.ScreenCaptureLib
         [Description("WebP")]
         libwebp,
         [Description("APNG")]
-        apng
+        apng,
+        // macOS only. Appended so the values of the other codecs stay the same.
+        [Description("H.264 / VideoToolbox")]
+        h264_videotoolbox,
+        [Description("HEVC / VideoToolbox")]
+        hevc_videotoolbox
     }
 
     public enum FFmpegAudioCodec

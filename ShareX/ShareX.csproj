@@ -1,17 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows10.0.22621.0</TargetFramework>
+    <TargetFramework>$(ShareXWindowsSdkTargetFramework)</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <ApplicationIcon>ShareX_Icon.ico</ApplicationIcon>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Description>Screen capture, file sharing and productivity tool</Description>
-    <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
-    <CETCompat>false</CETCompat>
+    <SupportedOSPlatformVersion Condition="'$(ShareXTargetOS)' == 'windows'">10.0.22621.0</SupportedOSPlatformVersion>
     <!--
       Precompile assemblies when publishing so code does not have to be JIT compiled on first use.
       Without it, the first region capture and other first-time actions are noticeably slower than later ones.
     -->
     <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <!-- macOS takes the icon from the application bundle, see Scripts/build-macos.sh. -->
+  <PropertyGroup Condition="'$(ShareXTargetOS)' == 'windows'">
+    <ApplicationIcon>ShareX_Icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
   <!--
     Precompile only ShareX assemblies, which CI signs after publishing.
@@ -74,7 +77,19 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(ShareXTargetOS)' == 'windows'">
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
   </ItemGroup>
+  <!--
+    ShareX does not reference the native messaging host's assembly, so publishing includes the host's executable and
+    configuration but not its assembly.
+  -->
+  <Target Name="PublishNativeMessagingHost" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(ShareXTargetOS)' == 'macos'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(OutDir)ShareX_NativeMessagingHost.dll">
+        <RelativePath>ShareX_NativeMessagingHost.dll</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

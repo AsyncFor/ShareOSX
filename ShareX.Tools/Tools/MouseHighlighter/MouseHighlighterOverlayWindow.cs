@@ -23,40 +23,26 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
 using Avalonia;
 using ShareX.HelpersLib;
-using SkiaSharp;
 using System.ComponentModel;
-using System.Drawing;
 using System.Runtime.InteropServices;
+#endif
+using SkiaSharp;
+using System.Drawing;
 
 namespace ShareX.Tools;
 
-// A native layered window gives both per-pixel alpha and reliable click-through
-// behavior without changing Avalonia's renderer or the application's DPI mode.
-internal sealed class MouseHighlighterOverlayWindow : IDisposable
+// Drawing is shared. The window and its pixel buffer are native; the macOS part is in MacOS/.
+internal sealed partial class MouseHighlighterOverlayWindow : IDisposable
 {
     private readonly MouseHighlighterService _service;
     private readonly Rectangle _screenBounds;
     private SKSurface? _surface;
-    private IntPtr _dc;
-    private IntPtr _bitmap;
-    private IntPtr _previousBitmap;
     private int _bufferWidth;
     private int _bufferHeight;
     private bool _visible;
-
-    public MouseHighlighterOverlayWindow(MouseHighlighterService service, PixelRect bounds)
-    {
-        _service = service;
-        _screenBounds = new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        _window = new WindowsNativeWindow("ShareX - Mouse highlighter overlay", new Rectangle(bounds.X, bounds.Y, 1, 1),
-            WindowStyles.WS_EX_LAYERED | WindowStyles.WS_EX_TRANSPARENT | WindowStyles.WS_EX_TOOLWINDOW | WindowStyles.WS_EX_NOACTIVATE);
-        _window.MessageReceived += OnNativeMessage;
-    }
-
-    private readonly WindowsNativeWindow _window;
-    private IntPtr Handle => _window.Handle;
 
     public void Refresh()
     {
@@ -64,8 +50,7 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
         Rectangle bounds = GetEffectBounds(options);
         if (bounds.Width <= 0 || bounds.Height <= 0)
         {
-            if (_visible) NativeMethods.ShowWindow(Handle, 0); // SW_HIDE
-            _visible = false;
+            Hide();
             return;
         }
 
@@ -77,7 +62,43 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
         Draw(canvas, options);
         canvas.Restore();
         canvas.Flush();
+        Present(bounds);
+    }
 
+    private partial void Hide();
+
+    private partial void Present(Rectangle bounds);
+
+    private partial SKSurface CreateBuffer();
+
+    private partial void ReleaseBuffer();
+
+#if WINDOWS
+    // A native layered window gives both per-pixel alpha and reliable click-through
+    // behavior without changing Avalonia's renderer or the application's DPI mode.
+    private readonly WindowsNativeWindow _window;
+    private IntPtr _dc;
+    private IntPtr _bitmap;
+    private IntPtr _previousBitmap;
+    private IntPtr Handle => _window.Handle;
+
+    public MouseHighlighterOverlayWindow(MouseHighlighterService service, PixelRect bounds)
+    {
+        _service = service;
+        _screenBounds = new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        _window = new WindowsNativeWindow("ShareX - Mouse highlighter overlay", new Rectangle(bounds.X, bounds.Y, 1, 1),
+            WindowStyles.WS_EX_LAYERED | WindowStyles.WS_EX_TRANSPARENT | WindowStyles.WS_EX_TOOLWINDOW | WindowStyles.WS_EX_NOACTIVATE);
+        _window.MessageReceived += OnNativeMessage;
+    }
+
+    private partial void Hide()
+    {
+        if (_visible) NativeMethods.ShowWindow(Handle, 0); // SW_HIDE
+        _visible = false;
+    }
+
+    private partial void Present(Rectangle bounds)
+    {
         POINT destination = new(bounds.X, bounds.Y);
         POINT source = new(0, 0);
         SIZE size = new(bounds.Width, bounds.Height);
@@ -93,6 +114,7 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
             _visible = true;
         }
     }
+#endif
 
     private Rectangle GetEffectBounds(MouseHighlighterOptions options)
     {
@@ -187,6 +209,12 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
         // Reuse capacity as a ripple grows instead of allocating every frame.
         _bufferWidth = (width + 63) / 64 * 64;
         _bufferHeight = (height + 63) / 64 * 64;
+        _surface = CreateBuffer();
+    }
+
+#if WINDOWS
+    private partial SKSurface CreateBuffer()
+    {
         _dc = NativeMethods.CreateCompatibleDC(IntPtr.Zero);
         BITMAPINFOHEADER info = new(_bufferWidth, _bufferHeight, 32) { biHeight = -_bufferHeight };
         _bitmap = NativeMethods.CreateDIBSection(_dc, ref info, 0, out IntPtr pixels, IntPtr.Zero, 0);
@@ -196,11 +224,11 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
             throw new InvalidOperationException("Could not allocate the mouse highlighter bitmap.");
         }
         _previousBitmap = NativeMethods.SelectObject(_dc, _bitmap);
-        _surface = SKSurface.Create(new SKImageInfo(_bufferWidth, _bufferHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pixels, _bufferWidth * 4)
+        return SKSurface.Create(new SKImageInfo(_bufferWidth, _bufferHeight, SKColorType.Bgra8888, SKAlphaType.Premul), pixels, _bufferWidth * 4)
             ?? throw new InvalidOperationException("Could not create the mouse highlighter surface.");
     }
 
-    private void ReleaseBuffer()
+    private partial void ReleaseBuffer()
     {
         _surface?.Dispose();
         _surface = null;
@@ -226,4 +254,5 @@ internal sealed class MouseHighlighterOverlayWindow : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr destinationDc, ref POINT destination,
         ref SIZE size, IntPtr sourceDc, ref POINT source, uint colorKey, ref BLENDFUNCTION blend, uint flags);
+#endif
 }

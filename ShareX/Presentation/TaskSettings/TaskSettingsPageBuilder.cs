@@ -478,17 +478,23 @@ internal sealed class TaskSettingsPageBuilder
         AddGridLabel(regionGrid, Strings.TaskSettingsWindow_Height, 1, 2);
         AddGridControl(regionGrid, Number(regionHeight, 0, 100000), 1, 3);
 
+        Control shadowOffsetRow = Row(Strings.TaskSettingsWindow_ShadowOffset, shadowOffset);
+        Control clientArea = Check(Strings.TaskSettingsWindow_CaptureClientAreaForWindowCaptures, () => capture.CaptureClientArea, value => capture.CaptureClientArea = value);
+        Control hideTaskbar = Check(Strings.TaskSettingsWindow_HideTaskbarWhenItIntersectsACapturedWindow, () => capture.CaptureAutoHideTaskbar, value => capture.CaptureAutoHideTaskbar = value);
+        Control hideDesktopIcons = Check(Strings.TaskSettingsWindow_AutomaticallyHideDesktopIcons, () => capture.CaptureAutoHideDesktopIcons, value => capture.CaptureAutoHideDesktopIcons = value);
+        Control hdrCorrection = Check(Strings.TaskSettingsWindow_HDRScreenshotColorCorrector, () => capture.HDRScreenshotColorCorrection, value => capture.HDRScreenshotColorCorrection = value);
+#if !WINDOWS
+        // macOS draws the window shadow at its own size and does not separate a window's client area.
+        foreach (Control control in new[] { shadowOffsetRow, clientArea, hideTaskbar, hideDesktopIcons, hdrCorrection }) control.IsVisible = false;
+#endif
+
         return Page("capture", Strings.TaskSettingsWindow_Capture, AppIcons.Camera,
             OverrideCard(_captureOverride, Strings.TaskSettingsWindow_OverrideCaptureSettings),
             EnabledCard(_captureOverride, Strings.TaskSettingsWindow_Screenshots,
                 Check(Strings.TaskSettingsWindow_ShowCursorInScreenshots, () => capture.ShowCursor, value => capture.ShowCursor = value),
                 Row(Strings.TaskSettingsWindow_ScreenshotDelaySeconds, Number(() => capture.ScreenshotDelay, value => capture.ScreenshotDelay = value, 0, 60, 0.1m)),
                 Check(Strings.TaskSettingsWindow_CaptureWindowWithTransparency, transparent), shadow,
-                Row(Strings.TaskSettingsWindow_ShadowOffset, shadowOffset),
-                Check(Strings.TaskSettingsWindow_CaptureClientAreaForWindowCaptures, () => capture.CaptureClientArea, value => capture.CaptureClientArea = value),
-                Check(Strings.TaskSettingsWindow_HideTaskbarWhenItIntersectsACapturedWindow, () => capture.CaptureAutoHideTaskbar, value => capture.CaptureAutoHideTaskbar = value),
-                Check(Strings.TaskSettingsWindow_AutomaticallyHideDesktopIcons, () => capture.CaptureAutoHideDesktopIcons, value => capture.CaptureAutoHideDesktopIcons = value),
-                Check(Strings.TaskSettingsWindow_HDRScreenshotColorCorrector, () => capture.HDRScreenshotColorCorrection, value => capture.HDRScreenshotColorCorrection = value)),
+                shadowOffsetRow, clientArea, hideTaskbar, hideDesktopIcons, hdrCorrection),
             EnabledCard(_captureOverride, Strings.TaskSettingsWindow_PreconfiguredRegion, regionGrid, selectRegion),
             EnabledCard(_captureOverride, Strings.TaskSettingsWindow_PreconfiguredWindow,
                 Row(Strings.TaskSettingsWindow_WindowTitle, Text(() => capture.CaptureCustomWindow, value => capture.CaptureCustomWindow = value))));
@@ -500,6 +506,9 @@ internal sealed class TaskSettingsPageBuilder
         BoundValue<bool> detectWindows = new(options.DetectWindows, value => options.DetectWindows = value);
         CheckBox detectControls = Check(Strings.TaskSettingsWindow_AlsoDetectControlsInsideWindows, () => options.DetectControls, value => options.DetectControls = value);
         BindEnabled(detectControls, detectWindows);
+#if !WINDOWS
+        detectControls.IsVisible = false;
+#endif
 
         // Multi region mode keeps regions open for editing, so it always overrides quick capture.
         BoundValue<bool> multiRegion = new(options.MultiRegionMode, value => options.MultiRegionMode = value);
@@ -561,9 +570,15 @@ internal sealed class TaskSettingsPageBuilder
         BoundValue<bool> native = new(capture.ScreenRecordUseNative, value => capture.ScreenRecordUseNative = value);
         BoundValue<bool> recordSystemAudio = new(capture.ScreenRecordSystemAudio, value => capture.ScreenRecordSystemAudio = value);
         Control systemAudio = Check(Strings.TaskSettingsWindow_NativeRecorderSystemAudio, recordSystemAudio);
+#if WINDOWS
         ComboBox systemAudioDevices = AudioDeviceCombo(AudioCaptureDevices.GetSystemAudioDevices,
             () => capture.ScreenRecordSystemAudioDeviceId, value => capture.ScreenRecordSystemAudioDeviceId = value,
             Strings.TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice, Strings.TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice);
+#else
+        // macOS records one system mix, so the default entry is the only choice.
+        ComboBox systemAudioDevices = CaptureDeviceCombo(() => [], () => "", _ => { },
+            Strings.TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice, Strings.TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice);
+#endif
         BindEnabled(systemAudioDevices, recordSystemAudio);
         Control systemAudioDevice = Row(Strings.TaskSettingsWindow_NativeRecorderSystemAudioDevice, systemAudioDevices);
         BoundValue<bool> recordMicrophone = new(capture.ScreenRecordMicrophone, value => capture.ScreenRecordMicrophone = value);
@@ -634,6 +649,10 @@ internal sealed class TaskSettingsPageBuilder
         BoundValue<bool> startDelayEnabled = new(capture.ScreenRecordStartDelayEnabled, value => capture.ScreenRecordStartDelayEnabled = value);
         NumericUpDown startDelay = Number(() => (decimal)capture.ScreenRecordStartDelay, value => capture.ScreenRecordStartDelay = (float)value, 0, 3600, 0.1m);
         BindEnabled(startDelay, startDelayEnabled);
+
+#if !WINDOWS
+        foreach (Control control in new[] { hardware, hdrToneMapping }) control.IsVisible = false;
+#endif
 
         return Page("capture-screen-recorder", Strings.TaskSettingsWindow_ScreenRecorder, AppIcons.Video,
             EnabledCard(_captureOverride, Strings.TaskSettingsWindow_NativeRecorder,
@@ -1660,6 +1679,7 @@ internal sealed class TaskSettingsPageBuilder
 
             foreach (IGrouping<string, HotkeyType> category in tasks
                 .Where(task => task != HotkeyType.None)
+                .Where(task => task.IsSupported())
                 .Select(task => (Task: task, Category: new EnumInfo(task).Category ?? string.Empty))
                 .Where(item => !string.IsNullOrWhiteSpace(item.Category))
                 .GroupBy(item => item.Category, item => item.Task))

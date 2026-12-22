@@ -390,6 +390,19 @@
     <value>Desktop capture (Desktop Duplication API)</value>
     <comment>Desktop capture using the Windows Desktop Duplication API. Preserve the API name; translate the surrounding label.</comment>
   </data>
+  <data name="FFmpegOptionsWindow_Source_AVFoundation" xml:space="preserve">
+    <value>Screen capture (AVFoundation)</value>
+    <comment>Screen capture using the macOS AVFoundation framework. Keep AVFoundation unchanged.</comment>
+  </data>
+  <data name="FFmpegOptionsWindow_AVFoundation_devices_found" xml:space="preserve">
+    <value>AVFoundation devices found: {0}</value>
+  </data>
+  <data name="FFmpegOptionsWindow_AVFoundation_enumeration_failed" xml:space="preserve">
+    <value>FFmpeg could not list AVFoundation devices. Screen capture is still available.</value>
+  </data>
+  <data name="FFmpegOptionsWindow_Codec_VideoToolbox_hint" xml:space="preserve">
+    <value>Fast Apple hardware encoding with low CPU usage.</value>
+  </data>
   <data name="FFmpegOptionsWindow_Source_GDI" xml:space="preserve">
     <value>Desktop capture (GDI)</value>
     <comment>Desktop capture using the Windows Graphics Device Interface. Keep GDI unchanged.</comment>
@@ -577,5 +590,8 @@
   </data>
   <data name="ScrollingCaptureWindow_Upload_Save" xml:space="preserve">
     <value>Upload / Save</value>
+  </data>
+  <data name="ScrollingCaptureManager_Accessibility_permission_required" xml:space="preserve">
+    <value>Scrolling capture needs the Accessibility permission to scroll other windows. Allow ShareX in System Settings &gt; Privacy &amp; Security &gt; Accessibility, then try again.</value>
   </data>
 </root>

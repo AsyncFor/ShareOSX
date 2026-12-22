@@ -30,9 +30,14 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using ShareX.AvaloniaUI.Input;
+using ShareX.AvaloniaUI.Integration;
+using ShareX.AvaloniaUI.MacOS;
 using ShareX.AvaloniaUI.Theming;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace ShareX.AvaloniaUI.Windows
 {
@@ -63,6 +68,13 @@ namespace ShareX.AvaloniaUI.Windows
         private Color _pressedColor;
         private PixelPoint _pressedPosition;
 
+        // macOS cannot sample the screen underneath its own overlay cheaply, so each display is captured before
+        // the overlay appears. The overlay shows that capture, which keeps what is seen and what is picked equal.
+        private readonly List<ScreenSnapshot> _snapshots = new();
+        private DispatcherTimer? _screenTimer;
+        private int _snapshotIndex;
+        private double _desktopScale = 1;
+
         public ScreenColorPickerWindow() : this(new ScreenColorPickerOptions())
         {
         }
@@ -89,7 +101,11 @@ namespace ShareX.AvaloniaUI.Windows
                     PixelFormat.Bgra8888,
                     AlphaFormat.Opaque);
                 _magnifierImage.Source = _magnifierBitmap;
-                InitializeMagnifierCapture();
+
+                if (OperatingSystem.IsWindows())
+                {
+                    InitializeMagnifierCapture();
+                }
             }
 
             Loaded += OnLoaded;
@@ -97,6 +113,12 @@ namespace ShareX.AvaloniaUI.Windows
 
         public Task<ScreenColorPickerResult?> PickAsync(Window? owner = null)
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                ShowMacOSOverlay();
+                return _completionSource.Task;
+            }
+
             ConfigureOverlayBounds();
 
             if (owner != null)
@@ -115,11 +137,29 @@ namespace ShareX.AvaloniaUI.Windows
         {
             _completionSource.TrySetResult(null);
             DisposeMagnifierCapture();
+            DisposeSnapshots();
             base.OnClosed(e);
         }
 
         private void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                Activate();
+                Focus();
+                UpdatePickerAtMacOSCursor();
+
+                // A window cannot span displays on macOS, so the overlay follows the cursor between them.
+                if (_snapshots.Count > 1)
+                {
+                    _screenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+                    _screenTimer.Tick += OnScreenTimerTick;
+                    _screenTimer.Start();
+                }
+
+                return;
+            }
+
             if (!OperatingSystem.IsWindows())
             {
                 Complete(null);
@@ -141,7 +181,7 @@ namespace ShareX.AvaloniaUI.Windows
             base.OnPointerMoved(e);
 
             Point clientPoint = e.GetPosition(this);
-            UpdatePicker(this.PointToScreen(clientPoint), clientPoint);
+            UpdatePicker(this.PointToPixel(clientPoint), clientPoint);
         }
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -149,7 +189,7 @@ namespace ShareX.AvaloniaUI.Windows
             base.OnPointerPressed(e);
 
             PointerPoint pointerPoint = e.GetCurrentPoint(this);
-            UpdatePicker(this.PointToScreen(pointerPoint.Position), pointerPoint.Position);
+            UpdatePicker(this.PointToPixel(pointerPoint.Position), pointerPoint.Position);
 
             if (pointerPoint.Properties.IsLeftButtonPressed)
             {
@@ -221,15 +261,205 @@ namespace ShareX.AvaloniaUI.Windows
             Cursor = CursorAssetLoader.GetCrosshairCursor(scaling);
         }
 
+        [SupportedOSPlatform("macos")]
+        private void ShowMacOSOverlay()
+        {
+            try
+            {
+                if (!MacOSNative.HasCaptureAccess() && !MacOSNative.RequestCaptureAccess())
+                {
+                    Trace.WriteLine("Screen color picker canceled: Screen Recording permission is not granted.");
+                    _completionSource.TrySetResult(null);
+                    return;
+                }
+
+                CaptureSnapshots();
+            }
+            catch (InvalidOperationException e)
+            {
+                Trace.WriteLine($"Screen color picker canceled: {e.Message}");
+                DisposeSnapshots();
+                _completionSource.TrySetResult(null);
+                return;
+            }
+
+            if (_snapshots.Count == 0)
+            {
+                _completionSource.TrySetResult(null);
+                return;
+            }
+
+            Cursor = CursorAssetLoader.GetCrosshairCursor(1);
+            int index = FindSnapshot(GetMacOSCursorPosition());
+            ApplySnapshotBounds(Math.Max(0, index));
+
+            // Shown without an owner, because an owned window is tied to the display of its owner.
+            Show();
+            MakeMacOSOverlay();
+        }
+
+        [SupportedOSPlatform("macos")]
+        private void CaptureSnapshots()
+        {
+            _desktopScale = DesktopCoordinates.Scale;
+
+            foreach (Screen screen in Screens.All)
+            {
+                PixelRect points = screen.Bounds;
+                PixelRect pixels = screen.GetPixelBounds();
+                var bitmap = new WriteableBitmap(pixels.Size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                _snapshots.Add(new ScreenSnapshot(points, pixels, bitmap));
+
+                using ILockedFramebuffer framebuffer = bitmap.Lock();
+                MacOSNative.CaptureRect(points.X, points.Y, points.Width, points.Height, false,
+                    framebuffer.Address, pixels.Width, pixels.Height, framebuffer.RowBytes);
+            }
+        }
+
+        private void ApplySnapshotBounds(int index)
+        {
+            _snapshotIndex = index;
+            ScreenSnapshot snapshot = _snapshots[index];
+            Position = snapshot.Points.Position;
+            Width = snapshot.Points.Width;
+            Height = snapshot.Points.Height;
+            this.FindControl<Canvas>("PickerSurface")!.Background = new ImageBrush(snapshot.Bitmap) { Stretch = Stretch.Fill };
+        }
+
+        [SupportedOSPlatform("macos")]
+        private void MakeMacOSOverlay()
+        {
+            if (TryGetPlatformHandle() is { } handle)
+            {
+                PixelRect points = _snapshots[_snapshotIndex].Points;
+                MacOSNative.MakeOverlay(handle.Handle, points.X, points.Y, points.Width, points.Height);
+            }
+        }
+
+        [SupportedOSPlatform("macos")]
+        private PixelPoint GetMacOSCursorPosition()
+        {
+            MacOSNative.GetCursorPosition(out double x, out double y);
+            return new PixelPoint((int)Math.Floor(x * _desktopScale), (int)Math.Floor(y * _desktopScale));
+        }
+
+        // Computed from the display instead of the window position, which can lag behind a native move.
+        private Point GetSnapshotClientPoint(PixelPoint pixel)
+        {
+            PixelRect points = _snapshots[_snapshotIndex].Points;
+            return new Point(pixel.X / _desktopScale - points.X, pixel.Y / _desktopScale - points.Y);
+        }
+
+        [SupportedOSPlatform("macos")]
+        private void UpdatePickerAtMacOSCursor()
+        {
+            PixelPoint position = GetMacOSCursorPosition();
+            UpdatePicker(position, GetSnapshotClientPoint(position));
+        }
+
+        private void OnScreenTimerTick(object? sender, EventArgs e)
+        {
+            if (!OperatingSystem.IsMacOS() || _pointerAction != PointerAction.None)
+            {
+                return;
+            }
+
+            int index = FindSnapshot(GetMacOSCursorPosition());
+
+            if (index >= 0 && index != _snapshotIndex)
+            {
+                ApplySnapshotBounds(index);
+                MakeMacOSOverlay();
+                UpdatePickerAtMacOSCursor();
+            }
+        }
+
+        private int FindSnapshot(PixelPoint point)
+        {
+            return _snapshots.FindIndex(snapshot => point.X >= snapshot.Pixels.X && point.X < snapshot.Pixels.Right &&
+                point.Y >= snapshot.Pixels.Y && point.Y < snapshot.Pixels.Bottom);
+        }
+
+        private unsafe bool TrySampleSnapshot(PixelPoint point, out Color color)
+        {
+            int index = FindSnapshot(point);
+
+            if (index < 0)
+            {
+                color = default;
+                return false;
+            }
+
+            ScreenSnapshot snapshot = _snapshots[index];
+            int centerX = point.X - snapshot.Pixels.X;
+            int centerY = point.Y - snapshot.Pixels.Y;
+
+            using ILockedFramebuffer source = snapshot.Bitmap.Lock();
+            byte* sourceBytes = (byte*)source.Address;
+            byte* center = sourceBytes + (centerY * source.RowBytes) + (centerX * 4);
+            color = Color.FromRgb(center[2], center[1], center[0]);
+
+            if (_magnifierBitmap != null)
+            {
+                using ILockedFramebuffer destination = _magnifierBitmap.Lock();
+                int radius = MagnifierPixelCount / 2;
+
+                for (int y = 0; y < MagnifierPixelCount; y++)
+                {
+                    uint* row = (uint*)((byte*)destination.Address + (y * destination.RowBytes));
+                    int sourceY = centerY - radius + y;
+
+                    for (int x = 0; x < MagnifierPixelCount; x++)
+                    {
+                        int sourceX = centerX - radius + x;
+                        bool inside = sourceX >= 0 && sourceX < snapshot.Pixels.Width &&
+                            sourceY >= 0 && sourceY < snapshot.Pixels.Height;
+                        row[x] = inside ? *(uint*)(sourceBytes + (sourceY * source.RowBytes) + (sourceX * 4)) : 0xFF000000;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private void DisposeSnapshots()
+        {
+            _screenTimer?.Stop();
+            _screenTimer = null;
+
+            if (_snapshots.Count == 0)
+            {
+                return;
+            }
+
+            this.FindControl<Canvas>("PickerSurface")!.Background = Brushes.Transparent;
+
+            foreach (ScreenSnapshot snapshot in _snapshots)
+            {
+                snapshot.Bitmap.Dispose();
+            }
+
+            _snapshots.Clear();
+        }
+
         private void UpdatePicker(PixelPoint screenPoint, Point clientPoint)
         {
             Color color = default;
-            bool colorRead = _magnifierBitmap != null &&
-                TryUpdateMagnifier(screenPoint, _magnifierBitmap, out color);
+            bool colorRead;
 
-            if (!colorRead)
+            if (OperatingSystem.IsMacOS())
             {
-                colorRead = TryGetScreenColor(screenPoint, out color);
+                colorRead = TrySampleSnapshot(screenPoint, out color);
+            }
+            else
+            {
+                colorRead = _magnifierBitmap != null &&
+                    TryUpdateMagnifier(screenPoint, _magnifierBitmap, out color);
+
+                if (!colorRead)
+                {
+                    colorRead = TryGetScreenColor(screenPoint, out color);
+                }
             }
 
             if (colorRead)
@@ -419,6 +649,8 @@ namespace ShareX.AvaloniaUI.Windows
                 ReleaseDC(nint.Zero, screenDc);
             }
         }
+
+        private sealed record ScreenSnapshot(PixelRect Points, PixelRect Pixels, WriteableBitmap Bitmap);
 
         private enum PointerAction
         {

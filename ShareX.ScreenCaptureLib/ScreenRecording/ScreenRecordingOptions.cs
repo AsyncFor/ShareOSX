@@ -33,7 +33,7 @@ using System.Text;
 
 namespace ShareX.ScreenCaptureLib
 {
-    public class ScreenRecordingOptions
+    public partial class ScreenRecordingOptions
     {
         public bool IsRecording { get; set; }
         public bool IsLossless { get; set; }
@@ -49,6 +49,7 @@ namespace ShareX.ScreenCaptureLib
         {
             string commands;
 
+#if WINDOWS
             if (IsRecording && !string.IsNullOrEmpty(FFmpeg.VideoSource) &&
                 FFmpeg.VideoSource.Equals(FFmpegCaptureDevice.ScreenCaptureRecorder.Value, StringComparison.OrdinalIgnoreCase))
             {
@@ -61,6 +62,7 @@ namespace ShareX.ScreenCaptureLib
                 RegistryHelpers.CreateRegistry(registryPath, "default_max_fps", 60);
                 RegistryHelpers.CreateRegistry(registryPath, "capture_mouse_default_1", DrawCursor ? 1 : 0);
             }
+#endif
 
             if (!IsLossless && FFmpeg.UseCustomCommands && !string.IsNullOrEmpty(FFmpeg.CustomCommands))
             {
@@ -92,9 +94,18 @@ namespace ShareX.ScreenCaptureLib
             StringBuilder args = new StringBuilder();
 
             string framerate = isCustom ? "$fps$" : FPS.ToString();
+#if MACOS
+            string cropFilter = null;
+#endif
 
             if (IsRecording)
             {
+#if MACOS
+                if (FFmpeg.IsSourceSelected)
+                {
+                    cropFilter = AppendAVFoundationInput(args, framerate, isCustom);
+                }
+#else
                 if (FFmpeg.IsVideoSourceSelected)
                 {
                     if (FFmpeg.VideoSource.Equals(FFmpegCaptureDevice.GDIGrab.Value, StringComparison.OrdinalIgnoreCase))
@@ -194,15 +205,24 @@ namespace ShareX.ScreenCaptureLib
                     AppendInputDevice(args, "dshow", true);
                     args.Append($"-i audio={Helpers.EscapeCLIText(FFmpeg.AudioSource)} ");
                 }
+#endif
             }
             else
             {
                 args.Append($"-i \"{InputPath}\" ");
             }
 
-            if (!string.IsNullOrEmpty(FFmpeg.UserArgs))
+            string userArgs = FFmpeg.UserArgs;
+#if MACOS
+            if (cropFilter != null)
             {
-                args.Append(FFmpeg.UserArgs + " ");
+                userArgs = AddCropFilter(userArgs, cropFilter);
+            }
+#endif
+
+            if (!string.IsNullOrEmpty(userArgs))
+            {
+                args.Append(userArgs + " ");
             }
 
             if (FFmpeg.IsVideoSourceSelected)
@@ -281,6 +301,13 @@ namespace ShareX.ScreenCaptureLib
                             args.Append($"-preset {FFmpeg.QSV_Preset} ");
                             args.Append($"-b:v {FFmpeg.QSV_Bitrate}k ");
                             break;
+                        case FFmpegVideoCodec.h264_videotoolbox: // https://trac.ffmpeg.org/wiki/HWAccelIntro#VideoToolbox
+                        case FFmpegVideoCodec.hevc_videotoolbox:
+                            if (IsRecording) args.Append("-realtime 1 ");
+                            args.Append($"-b:v {FFmpeg.VideoToolbox_Bitrate}k ");
+                            args.Append("-pix_fmt yuv420p ");
+                            args.Append("-movflags +faststart ");
+                            break;
                         case FFmpegVideoCodec.libwebp: // https://www.ffmpeg.org/ffmpeg-codecs.html#libwebp
                             args.Append("-lossless 0 ");
                             args.Append("-preset default ");
@@ -298,6 +325,7 @@ namespace ShareX.ScreenCaptureLib
                         case FFmpegVideoCodec.hevc_nvenc:
                         case FFmpegVideoCodec.hevc_amf:
                         case FFmpegVideoCodec.hevc_qsv:
+                        case FFmpegVideoCodec.hevc_videotoolbox:
                             args.Append("-tag:v hvc1 "); // https://trac.ffmpeg.org/wiki/Encode/H.265#FinalCutandApplestuffcompatibility
                             break;
                     }
@@ -337,6 +365,7 @@ namespace ShareX.ScreenCaptureLib
             return args.ToString();
         }
 
+#if WINDOWS
         private void AppendInputDevice(StringBuilder args, string inputDevice, bool audioSource)
         {
             args.Append($"-f {inputDevice} ");
@@ -348,5 +377,6 @@ namespace ShareX.ScreenCaptureLib
                 args.Append("-audio_buffer_size 80 "); // Set audio device buffer size in milliseconds (which can directly impact latency, depending on the device).
             }
         }
+#endif
     }
 }

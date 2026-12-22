@@ -23,6 +23,8 @@
 
 #endregion License Information (GPL v3)
 
+#if WINDOWS
+
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
@@ -45,7 +47,7 @@ public sealed record VideoPlaybackInfo(double Duration, int Width, int Height);
 /// Playback never copies frames through managed memory or starts another process.
 /// All public operations and events run on the Avalonia UI thread.
 /// </summary>
-public sealed class WindowsMediaPlayer : NativeControlHost, IDisposable
+public sealed class NativeMediaPlayer : NativeControlHost, IDisposable
 {
     private readonly DispatcherTimer _positionTimer;
     private readonly DispatcherTimer _videoTimer;
@@ -99,7 +101,7 @@ public sealed class WindowsMediaPlayer : NativeControlHost, IDisposable
         }
     }
 
-    public WindowsMediaPlayer()
+    public NativeMediaPlayer()
     {
         Focusable = false;
         _windowProcedure = WindowProcedure;
@@ -579,3 +581,4 @@ public sealed class WindowsMediaPlayer : NativeControlHost, IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetEvent(nint handle);
 }
+#endif

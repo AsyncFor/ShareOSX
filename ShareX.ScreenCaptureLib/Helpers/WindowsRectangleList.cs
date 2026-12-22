@@ -39,6 +39,7 @@ namespace ShareX.ScreenCaptureLib
         {
             "CEF-OSC-WIDGET" // NVIDIA GeForce Overlay DT
         };
+        /// <summary>Has no effect on macOS, where the window server does not expose the controls inside a window.</summary>
         public bool IncludeChildWindows { get; set; }
         public int Timeout { get; set; }
 
@@ -124,10 +125,12 @@ namespace ShareX.ScreenCaptureLib
 
             if (isWindow)
             {
+#if WINDOWS
                 if (windowInfo.IsCloaked)
                 {
                     return true;
                 }
+#endif
 
                 string className = windowInfo.ClassName;
 
@@ -137,6 +140,7 @@ namespace ShareX.ScreenCaptureLib
                     return true;
                 }
 
+#if WINDOWS
                 WindowStyles exStyle = windowInfo.ExStyle;
 
                 // Skip non-activatable tool windows (tiling manager overlays, system
@@ -148,6 +152,18 @@ namespace ShareX.ScreenCaptureLib
                 {
                     return true;
                 }
+#else
+                // Capture overlays cover at least a whole screen, which ordinary windows can't because of the menu bar.
+                if (windowInfo.ProcessId == Environment.ProcessId)
+                {
+                    Rectangle bounds = windowInfo.Rectangle;
+
+                    if (DesktopScreen.AllScreens.Any(screen => bounds.Contains(screen.Bounds)))
+                    {
+                        return true;
+                    }
+                }
+#endif
             }
 
             SimpleWindowInfo simpleWindowInfo = new SimpleWindowInfo(handle);
@@ -168,6 +184,7 @@ namespace ShareX.ScreenCaptureLib
                 return true;
             }
 
+#if WINDOWS
             if (IncludeChildWindows && !parentHandles.Contains(handle))
             {
                 parentHandles.Add(handle);
@@ -179,6 +196,7 @@ namespace ShareX.ScreenCaptureLib
 
                 NativeMethods.EnumChildWindows(handle, EvalControl, IntPtr.Zero);
             }
+#endif
 
             if (isWindow)
             {
