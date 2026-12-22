@@ -144,6 +144,8 @@ Requirements:
 * [.NET 11 SDK](https://dotnet.microsoft.com/download)
 * Xcode command line tools (`xcode-select --install`)
 
+The script also runs on Linux, where it needs [rcodesign](https://github.com/indygreg/apple-platform-rs) and uses the native library in the repository. After changing a file in `ShareX.Avalonia/MacOS/Native`, update that library on a Mac with `Scripts/build-macos-native.sh`.
+
 Build `artifacts/macos/ShareX.app` with:
 
 ```sh

@@ -24,8 +24,13 @@ concurrency:
 jobs:
   build:
     name: Build (${{ matrix.arch }})
-    runs-on: macos-26
+    # Cross compiled, because macOS runners are often not available
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+
+    env:
+      RCODESIGN_VERSION: "0.29.0"
+      RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
     strategy:
       fail-fast: false
@@ -43,6 +48,14 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
+      - name: Install rcodesign
+        run: |
+          name="apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$RCODESIGN_VERSION/$name.tar.gz"
+          echo "$RCODESIGN_SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
       - name: Set version
         # Same numbering as the Windows dev builds
         if: github.ref == 'refs/heads/macos-port'
@@ -56,11 +69,11 @@ jobs:
       - name: Package
         # Artifacts do not keep symbolic links and executable permissions, which the signed bundle needs, so zip it first
         run: |
-          version="$(plutil -extract CFBundleShortVersionString raw artifacts/macos/ShareX.app/Contents/Info.plist)"
+          version="$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.build.props)"
           name="ShareX-$version-macos-${{ matrix.arch }}.zip"
-          ditto -c -k --keepParent artifacts/macos/ShareX.app "$RUNNER_TEMP/$name"
+          (cd artifacts/macos && zip -qry "$RUNNER_TEMP/$name" ShareX.app)
           echo "PACKAGE=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
-          echo "\`$(shasum -a 256 "$RUNNER_TEMP/$name" | cut -d ' ' -f 1)\` $name" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$(sha256sum "$RUNNER_TEMP/$name" | cut -d ' ' -f 1)\` $name" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

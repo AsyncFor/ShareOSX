@@ -28,20 +28,21 @@
     <ProjectReference Include="..\ShareX.Icons\ShareX.Icons.csproj" />
   </ItemGroup>
 
-  <!-- The macOS shim needs the Xcode command line tools. -->
+  <!-- macOS hosts compile the native library with the Xcode command line tools, other hosts use the prebuilt one. -->
   <PropertyGroup Condition="'$(ShareXTargetOS)' == 'macos'">
     <MacOSNativeArchitecture>arm64</MacOSNativeArchitecture>
     <MacOSNativeArchitecture Condition="'$(Platform)' == 'x64'">x86_64</MacOSNativeArchitecture>
-    <MacOSNativeLibrary>$(MSBuildProjectDirectory)/obj/macos-$(MacOSNativeArchitecture)/libsharexmac.dylib</MacOSNativeLibrary>
+    <MacOSNativeLibrary>$(MSBuildProjectDirectory)/MacOS/Native/prebuilt/libsharexmac.dylib</MacOSNativeLibrary>
+    <MacOSNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(MSBuildProjectDirectory)/obj/macos-$(MacOSNativeArchitecture)/libsharexmac.dylib</MacOSNativeLibrary>
+    <MacOSNativeScript>$(MSBuildProjectDirectory)/../Scripts/build-macos-native.sh</MacOSNativeScript>
   </PropertyGroup>
   <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
     <MacOSNativeSource Include="$(MSBuildProjectDirectory)/MacOS/Native/*.m" />
     <None Include="$(MacOSNativeLibrary)" Link="libsharexmac.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BuildMacOSNative" BeforeTargets="BeforeBuild" Condition="'$(ShareXTargetOS)' == 'macos'"
-          Inputs="@(MacOSNativeSource);$(MSBuildProjectFullPath)" Outputs="$(MacOSNativeLibrary)">
-    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacOSNativeLibrary)'))" />
-    <Exec Command="xcrun clang -dynamiclib -fobjc-arc -fvisibility=hidden -O2 -Wall -Werror -arch $(MacOSNativeArchitecture) -mmacosx-version-min=14.0 -install_name @rpath/libsharexmac.dylib -framework AppKit -framework ApplicationServices -framework Carbon -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework AVFoundation -framework PDFKit -framework QuickLookThumbnailing -framework Security -framework CoreAudio -framework CoreImage -framework ImageIO -framework QuartzCore -framework ServiceManagement -framework UniformTypeIdentifiers -framework VideoToolbox -o &quot;$(MacOSNativeLibrary)&quot; @(MacOSNativeSource->'&quot;%(FullPath)&quot;', ' ')" />
+  <Target Name="BuildMacOSNative" BeforeTargets="BeforeBuild" Condition="'$(ShareXTargetOS)' == 'macos' and $([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="@(MacOSNativeSource);$(MacOSNativeScript)" Outputs="$(MacOSNativeLibrary)">
+    <Exec Command="bash &quot;$(MacOSNativeScript)&quot; &quot;$(MacOSNativeLibrary)&quot; $(MacOSNativeArchitecture)" />
   </Target>
 
   <ItemGroup>
