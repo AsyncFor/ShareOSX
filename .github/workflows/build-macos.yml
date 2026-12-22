@@ -29,8 +29,9 @@ jobs:
     timeout-minutes: 30
 
     env:
-      RCODESIGN_VERSION: "0.29.0"
-      RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+      # rcodesign reads variables that start with RCODESIGN_ as its configuration
+      SIGNING_TOOL_VERSION: "0.29.0"
+      SIGNING_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
     strategy:
       fail-fast: false
@@ -50,9 +51,9 @@ jobs:
 
       - name: Install rcodesign
         run: |
-          name="apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl"
-          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$RCODESIGN_VERSION/$name.tar.gz"
-          echo "$RCODESIGN_SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          name="apple-codesign-$SIGNING_TOOL_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$SIGNING_TOOL_VERSION/$name.tar.gz"
+          echo "$SIGNING_TOOL_SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
 
