@@ -10,6 +10,26 @@
   <a href="https://twitter.com/intent/follow?screen_name=ShareX"><img src="https://img.shields.io/twitter/follow/ShareX?cacheSeconds=3600" alt="Twitter"/></a>
 </div>
 <br>
+
+## ShareOSX
+
+Unofficial macOS builds of ShareX's [`cross-platform`](https://github.com/ShareX/ShareX/tree/cross-platform) branch, with ShareX's built-in screen recorder and FFmpeg included. They are not made or supported by the ShareX team.
+
+**[Download the latest release](https://github.com/AsyncFor/ShareOSX/releases/latest)**: `arm64` for Apple silicon, `x64` for Intel. Requires macOS 13 or newer; the built-in recorder, which records system audio, needs macOS 14.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Move ShareX to Applications, open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
+
+### For maintainers
+
+The builds are made on Linux by `.github/workflows/build-macos.yml`, so two things are prepared elsewhere:
+
+- **Recorder library.** After changing the sources in `ShareX.ScreenRecordingLib.MacOS/Native`, run `Scripts/build-macos-recorder.sh` on a Mac and commit `Native/prebuilt/libsharexrecorder.dylib`. `Scripts/build-macos-recorder.sh --check` verifies it against the sources, and the release build stops if it does not match.
+- **Avalonia packages.** When the Avalonia version in `Directory.Packages.props` changes, publish the new packages from a run of ShareX's Cross-platform workflow before building:
+
+  ```sh
+  gh run download <run> --repo ShareX/ShareX -n avalonia-nuget -D avalonia-nuget
+  gh release create avalonia-<version> --repo AsyncFor/ShareOSX --prerelease --title "Avalonia <version>" --notes "Avalonia packages for the macOS build" avalonia-nuget/*.nupkg
+  ```
 <p align="center"><a href="https://getsharex.com"><img src="https://getsharex.com/img/ShareX_Screenshot.png" alt="ShareX Screenshot"/></a></p>
 <p align="center">For further information please check our <a href="https://getsharex.com">website</a></p>
 

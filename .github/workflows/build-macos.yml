@@ -1,0 +1,144 @@
+name: Build ShareX (macOS)
+
+on:
+  push:
+    branches:
+      - "**"
+    paths-ignore:
+      - "**/*.md"
+      - "**/*.gitignore"
+      - "**/*.gitattributes"
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never stop a run that may be publishing a release
+  cancel-in-progress: ${{ github.ref != 'refs/heads/macos-port' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    # Cross compiled, because macOS runners are often not available
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # rcodesign reads variables that start with RCODESIGN_ as its configuration
+      SIGNING_TOOL_VERSION: "0.29.0"
+      SIGNING_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - arm64
+          - x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # ShareX's Avalonia packages are on no public feed. They are kept in a release of this repository, and NuGet.config
+      # restores them from ../Avalonia/artifacts/nuget.
+      - name: Avalonia packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(sed -n 's:.*<PackageVersion Include="Avalonia" Version="\([^"]*\)".*:\1:p' Directory.Packages.props | head -1)
+          [ -n "$version" ] || { echo "No Avalonia version in Directory.Packages.props" >&2; exit 1; }
+          dest="$(cd "$GITHUB_WORKSPACE/.." && pwd)/Avalonia/artifacts/nuget"
+          mkdir -p "$dest"
+          if ! gh release download "avalonia-$version" --pattern '*.nupkg' --dir "$dest"; then
+            echo "::error::Could not download the packages of release avalonia-$version from $GH_REPO. If it does not exist, create it from a run of ShareX/ShareX's Cross-platform workflow that built $version: 'gh run download <run> --repo ShareX/ShareX -n avalonia-nuget -D avalonia-nuget', then 'gh release create avalonia-$version --repo $GH_REPO --prerelease --title \"Avalonia $version\" --notes \"Avalonia packages for the macOS build\" avalonia-nuget/*.nupkg'."
+            exit 1
+          fi
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install rcodesign
+        run: |
+          name="apple-codesign-$SIGNING_TOOL_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$SIGNING_TOOL_VERSION/$name.tar.gz"
+          echo "$SIGNING_TOOL_SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+      - name: Set version
+        # Same numbering as the Windows dev builds
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/macos-port ]; then
+            sed -i "s:<Version>\([0-9]*\.[0-9]*\.[0-9]*\)</Version>:<Version>\1.$GITHUB_RUN_NUMBER</Version>:" Directory.Build.props
+            grep -q "<Version>[0-9.]*\.$GITHUB_RUN_NUMBER</Version>" Directory.Build.props
+          fi
+          version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
+          echo "SHAREX_VERSION=$version" >> "$GITHUB_ENV"
+
+      # Artifacts do not keep symbolic links and executable permissions, which the signed bundle needs, so the script zips it
+      - name: Package
+        run: |
+          Scripts/release-macos.sh "${{ matrix.arch }}" "$SHAREX_VERSION" "$RUNNER_TEMP/package"
+          name="ShareX-$SHAREX_VERSION-macos-${{ matrix.arch }}.zip"
+          echo "\`$(sha256sum "$RUNNER_TEMP/package/$name" | cut -d ' ' -f 1)\` $name" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macOS-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/macos-port' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: macOS-*
+          path: Output
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: Output
+        run: |
+          arm64="$(ls ShareX-*-macos-arm64.zip)"
+          x64="$(ls ShareX-*-macos-x64.zip)"
+          version="${arm64#ShareX-}"
+          version="${version%-macos-arm64.zip}"
+
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Unofficial macOS build of ShareX, built from ShareX's \`cross-platform\` branch.
+
+          Requires macOS 13 or newer. ShareX's own screen recorder, which records system audio, needs macOS 14.
+
+          | Mac | File | SHA256 |
+          | --- | --- | --- |
+          | Apple silicon | $arm64 | \`$(sha256sum "$arm64" | cut -d ' ' -f 1)\` |
+          | Intel | $x64 | \`$(sha256sum "$x64" | cut -d ' ' -f 1)\` |
+
+          The application is not notarized by Apple, so macOS blocks it the first time. Move ShareX to Applications, open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
+
+          FFmpeg 9.1 is included. It is licensed under the GPL v3; source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+          EOF
+
+          # --latest, so the prerelease that holds the Avalonia packages is never shown as the latest release
+          gh release create "macos-v$version" "$arm64" "$x64" --target "$GITHUB_SHA" --latest --title "ShareX $version for macOS" --notes-file "$RUNNER_TEMP/body.md"
