@@ -19,7 +19,7 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Never stop a run that may be publishing a release
-  cancel-in-progress: ${{ github.ref != 'refs/heads/macos-port' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/cross-platform' }}
 
 jobs:
   build:
@@ -76,7 +76,7 @@ jobs:
       - name: Set version
         # Same numbering as the Windows dev builds
         run: |
-          if [ "$GITHUB_REF" = refs/heads/macos-port ]; then
+          if [ "$GITHUB_REF" = refs/heads/cross-platform ]; then
             sed -i "s:<Version>\([0-9]*\.[0-9]*\.[0-9]*\)</Version>:<Version>\1.$GITHUB_RUN_NUMBER</Version>:" Directory.Build.props
             grep -q "<Version>[0-9.]*\.$GITHUB_RUN_NUMBER</Version>" Directory.Build.props
           fi
@@ -100,7 +100,7 @@ jobs:
   release:
     name: Release
     needs: build
-    if: github.ref == 'refs/heads/macos-port' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/cross-platform' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     permissions:
