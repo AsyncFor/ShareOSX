@@ -90,6 +90,7 @@ public sealed class OverlayWindowTests
     [InlineData("region-escape")]
     [InlineData("region-keyboard-100")]
     [InlineData("region-keyboard-125")]
+    [InlineData("region-cursor-colors")]
     [InlineData("transparent-drag")]
     public async Task AvaloniaOverlayScenarios_RunCleanlyInIsolatedUiProcess(string mode)
     {
@@ -203,6 +204,9 @@ public sealed class OverlayWindowTests
                             break;
                         case "region-keyboard-125":
                             await VerifyRegionCaptureKeyboardAsync(1.25);
+                            break;
+                        case "region-cursor-colors":
+                            await VerifyRegionCaptureColorsWithCursorAsync();
                             break;
                         case "region-escape":
                             await VerifyRegionCaptureEscapeCancelsAsync();
@@ -417,6 +421,53 @@ public sealed class OverlayWindowTests
         {
             Assert.Equal(new DrawingRectangle(101, 110, 102, 100), result.ScreenRectangle);
             Assert.Equal(SKColors.Yellow, result.Image.GetPixel(0, 0));
+        }
+        Assert.True(overlay.Disposed);
+    }
+
+    /// <summary>
+    /// The mouse cursor is an annotation, so a region with it is rendered by Avalonia, whose bitmaps are RGBA on macOS: red and
+    /// blue were swapped in every region captured with the cursor.
+    /// </summary>
+    private static async Task VerifyRegionCaptureColorsWithCursorAsync()
+    {
+        FakePlatformOverlayWindow overlay = new(new PlatformRectangle(0, 0, 800, 600), 1, false,
+            [new OverlayOutputInfo("fixture", new PlatformRectangle(0, 0, 800, 600), 1, true)]);
+        SKColor background = new(254, 95, 87), pointer = new(20, 60, 220);
+        SKBitmap screenshot = new(800, 600, SKColorType.Bgra8888, SKAlphaType.Premul);
+        screenshot.Erase(background);
+        SKBitmap cursor = new(16, 16, SKColorType.Bgra8888, SKAlphaType.Premul);
+        cursor.Erase(pointer);
+        RegionCaptureWindow window = new(new AvaloniaRegionCaptureRequest
+        {
+            Screenshot = screenshot,
+            ScreenshotIsOpaque = true,
+            ScreenBounds = new DrawingRectangle(0, 0, 800, 600),
+            EnableAnnotations = true,
+            CursorBitmap = cursor,
+            CursorPosition = new System.Drawing.Point(150, 150),
+            RegionCaptureOptions = new RegionCaptureOptions
+            {
+                QuickCapture = true, DetectWindows = false, ShowInfo = false, ShowMagnifier = false
+            },
+            ImageEditorOptions = new ImageEditorOptions()
+        }, allowPlatformOverlay: true, customOverlay: overlay);
+        Task<AvaloniaRegionCaptureResult?> capture = window.CaptureAsync();
+        await Task.Delay(Math.Max(0, RegionCaptureOptions.InputDelay) + 50);
+        await PumpUiAsync(DispatcherPriority.Loaded);
+        void Pointer(OverlayPointerEventKind kind, int position, OverlayInputModifiers modifiers) =>
+            overlay.EmitPointer(new OverlayPointerEvent(kind, position, position, 10, modifiers));
+        Pointer(OverlayPointerEventKind.Move, 100, OverlayInputModifiers.None);
+        await PumpUiAsync(DispatcherPriority.Render);
+        Pointer(OverlayPointerEventKind.LeftDown, 100, OverlayInputModifiers.LeftMouseButton);
+        Pointer(OverlayPointerEventKind.Move, 200, OverlayInputModifiers.LeftMouseButton);
+        await PumpUiAsync(DispatcherPriority.Render);
+        Pointer(OverlayPointerEventKind.LeftUp, 200, OverlayInputModifiers.None);
+        AvaloniaRegionCaptureResult result = Assert.IsType<AvaloniaRegionCaptureResult>(await capture.WaitAsync(Timeout));
+        using (result.Image)
+        {
+            Assert.Equal(background, result.Image.GetPixel(10, 10));
+            Assert.Equal(pointer, result.Image.GetPixel(58, 58));
         }
         Assert.True(overlay.Disposed);
     }
