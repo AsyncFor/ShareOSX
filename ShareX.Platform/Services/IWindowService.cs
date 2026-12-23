@@ -171,6 +171,12 @@ public interface IWindowService
     }
 
     /// <summary>
+    /// Shows or hides ShareX in the Dock and Command+Tab. False where there is nothing to hide: elsewhere an application is in the
+    /// task bar only while it has a window there.
+    /// </summary>
+    bool SetDockIconVisible(bool visible) => false;
+
+    /// <summary>
     /// Keeps one of ShareX's own full-screen overlays (region capture) at the scale it was created with while it is open. On
     /// Windows an overlay that spans monitors with different scaling is otherwise switched between their DPIs whenever it is moved
     /// or resized; following each switch resizes it again, so it flickers between scales and selections miss the screenshot.

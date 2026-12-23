@@ -170,6 +170,7 @@ internal static class Program
                     !ApplicationState.IsTrayUsable;
                 MainWindowIntegration.Initialize(hotkeyHost!.TrayIconService, showMainWindow);
                 ApplicationMenu.Install();
+                DockIcon.Track(() => ApplicationState.IsTrayUsable);
                 ShareX.Tools.MouseHighlighterManager.ActivateOnStartup(
                     ApplicationState.DefaultTaskSettings.ToolsSettings.MouseHighlighterOptions);
                 DebugHelper.WriteLine("Startup time: {0} ms", _startTimer.ElapsedMilliseconds);

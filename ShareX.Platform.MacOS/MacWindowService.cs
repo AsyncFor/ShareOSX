@@ -319,6 +319,10 @@ public sealed class MacWindowService : IWindowService
 
     public void UseSrgbWindows() => MetalLayerColors.UseSrgb();
 
+    // NSApplicationActivationPolicyRegular and NSApplicationActivationPolicyAccessory (menu bar only).
+    public bool SetDockIconVisible(bool visible) => ObjC.WithAutoreleasePool(() =>
+        ObjC.SendBool(ObjC.Send(ObjC.GetClass("NSApplication"), "sharedApplication"), "setActivationPolicy:", visible ? 0 : 1));
+
     public PlatformRectangle? GetClientBounds(long windowHandle) => GetWindowBounds(windowHandle);
 
     public PlatformWindow? GetActiveWindow()

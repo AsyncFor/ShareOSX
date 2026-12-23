@@ -25,6 +25,7 @@
 
 #nullable enable
 
+using ShareX.AvaloniaUI.Integration;
 using ShareX.HelpersLib;
 using ShareX.ImageEditor.Integration;
 using System;
@@ -90,6 +91,7 @@ internal static class ApplicationSettingsRuntime
 
         MainWindowIntegration.SetTitle(ApplicationInfo.Title);
         MainWindowIntegration.SetTrayVisible(settings.ShowTray);
+        DockIcon.Refresh();
         if (refreshMenus)
         {
             MainWindowIntegration.RefreshMenus();
