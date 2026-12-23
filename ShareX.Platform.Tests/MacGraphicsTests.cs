@@ -64,6 +64,23 @@ public class MacGraphicsTests
         Assert.Equal(expected, AppKitImages.SelectRepresentation(heights, wanted));
     }
 
+    // Without a color space macOS shows a layer's sRGB values in the display's own, wider color space.
+    [MacOSFact]
+    public void UseSrgbWindows_GivesNewMetalLayersAColorSpace()
+    {
+        MacWindowService windows = new MacWindowService();
+        windows.UseSrgbWindows();
+        windows.UseSrgbWindows();
+
+        ObjC.WithAutoreleasePool(() =>
+        {
+            IntPtr layer = ObjC.Send(ObjC.GetClass("CAMetalLayer"), "layer");
+            ObjC.Send(layer, "setDevice:", IntPtr.Zero);
+            Assert.NotEqual(IntPtr.Zero, ObjC.Send(layer, "colorspace"));
+            return true;
+        });
+    }
+
     [Fact]
     public void FileMediaSupport_UsesConfiguredOrPathFFmpeg()
     {

@@ -163,6 +163,14 @@ public interface IWindowService
     bool CoverScreen(long windowHandle, PlatformRectangle screenBounds) => false;
 
     /// <summary>
+    /// Tells the system that ShareX's windows draw sRGB colors. Called once, before the first window. Without this macOS shows the
+    /// values in the display's own, usually wider, color space, so screenshots look too vivid in ShareX.
+    /// </summary>
+    void UseSrgbWindows()
+    {
+    }
+
+    /// <summary>
     /// Keeps one of ShareX's own full-screen overlays (region capture) at the scale it was created with while it is open. On
     /// Windows an overlay that spans monitors with different scaling is otherwise switched between their DPIs whenever it is moved
     /// or resized; following each switch resizes it again, so it flickers between scales and selections miss the screenshot.
