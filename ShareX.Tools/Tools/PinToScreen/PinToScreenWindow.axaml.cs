@@ -110,7 +110,10 @@ public partial class PinToScreenWindow : Window
 
         // Like ShareX 21, 100% shows the image pixel for pixel, so sizes are worked out in physical pixels for the screen the
         // window is about to be placed on, which may not be the one it opened on.
-        double scaling = target?.ScaleFactor ?? RenderScaling;
+        // On macOS screens report a scaling of 1 even on Retina, so only the window knows how many pixels a point has.
+        double scaling = PlatformServices.IsInitialized && PlatformServices.Current.Windows.PositionsWindowsInPoints
+            ? RenderScaling
+            : target?.ScaleFactor ?? RenderScaling;
         ResizeWindow(keepCenter: false, scaling);
 
         if (_requestedLocation is System.Drawing.Point origin)

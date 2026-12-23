@@ -1399,7 +1399,10 @@ public partial class RegionCaptureWindow : Window
             return overlayScaling;
         }
 
-        if (_usesNativeWaylandLayerShell)
+        // macOS places screens in points and Avalonia reports a scaling of 1 for them, even on Retina, while the window renders
+        // at 2. One point is the same size on every monitor, so no correction is needed.
+        if (_usesNativeWaylandLayerShell ||
+            (PlatformServices.IsInitialized && PlatformServices.Current.Windows.PositionsWindowsInPoints))
         {
             return GetWindowScaling();
         }
@@ -1439,7 +1442,8 @@ public partial class RegionCaptureWindow : Window
     /// <summary>Recreates the custom cursors when the pointer moves to a monitor with different scaling, so they keep their size.</summary>
     private void UpdateCursorScaling(Point imagePoint)
     {
-        double scaling = GetMonitorScaling(imagePoint);
+        // Cursors are sized in screen coordinates, which are points on macOS.
+        double scaling = WindowScaling.GetPositionScaling(GetMonitorScaling(imagePoint));
         if (Math.Abs(scaling - _cursorScaling) < 0.001)
         {
             return;
@@ -2895,11 +2899,11 @@ public partial class RegionCaptureWindow : Window
             _viewModel.Zoom = 1;
         }
         // UpdateHud switches the cursors to the scaling of the monitor under the pointer.
-        _cursorScaling = scaling;
-        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(scaling);
+        _cursorScaling = WindowScaling.GetPositionScaling(scaling);
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
         foreach (Border node in _regionResizeNodes.Values)
         {
-            node.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetOpenHandCursor(scaling);
+            node.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetOpenHandCursor(_cursorScaling);
         }
     }
 
