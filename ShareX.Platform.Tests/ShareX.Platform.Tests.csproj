@@ -3,6 +3,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <Platforms>AnyCPU;x64;ARM64</Platforms>
@@ -21,5 +22,6 @@
     <ProjectReference Include="..\ShareX.Platform.Linux\ShareX.Platform.Linux.csproj" />
     <ProjectReference Include="..\ShareX.Platform.MacOS\ShareX.Platform.MacOS.csproj" />
     <ProjectReference Include="..\ShareX.Platform.Windows\ShareX.Platform.Windows.csproj" />
+    <ProjectReference Include="..\ShareX.ScreenRecordingLib.MacOS\ShareX.ScreenRecordingLib.MacOS.csproj" />
   </ItemGroup>
 </Project>

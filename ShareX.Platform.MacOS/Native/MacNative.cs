@@ -33,6 +33,7 @@ internal static unsafe partial class CoreGraphics
     private const string Library = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
 
     public const uint kCGWindowListOptionOnScreenOnly = 1 << 0;
+    public const uint kCGWindowListOptionIncludingWindow = 1 << 3;
     public const uint kCGWindowListExcludeDesktopElements = 1 << 4;
 
     [StructLayout(LayoutKind.Sequential)]

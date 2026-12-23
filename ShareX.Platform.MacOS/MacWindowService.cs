@@ -221,6 +221,36 @@ public sealed class MacWindowService : IWindowService
     public PlatformRectangle? GetWindowBounds(long windowHandle) =>
         GetWindows().FirstOrDefault(window => window.Handle == windowHandle)?.Bounds;
 
+    /// <summary>
+    /// The bounds of a window wherever it is, or null once it is closed. <see cref="GetWindowBounds"/> only knows windows on
+    /// screen, so to it a minimized window or one on another Space looks closed.
+    /// </summary>
+    internal static PlatformRectangle? GetExistingWindowBounds(long windowHandle)
+    {
+        IntPtr list = CoreGraphics.CGWindowListCopyWindowInfo(CoreGraphics.kCGWindowListOptionIncludingWindow, (uint)windowHandle);
+
+        if (list == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (CoreFoundation.CFArrayGetCount(list) == 0)
+            {
+                return null;
+            }
+
+            IntPtr boundsDictionary = CoreFoundation.GetValue(CoreFoundation.CFArrayGetValueAtIndex(list, 0), "kCGWindowBounds");
+            return boundsDictionary != IntPtr.Zero && CoreGraphics.CGRectMakeWithDictionaryRepresentation(boundsDictionary, out CoreGraphics.CGRect rect)
+                ? rect.ToRectangle() : null;
+        }
+        finally
+        {
+            CoreFoundation.CFRelease(list);
+        }
+    }
+
     // CGWindowList reports whole windows only; macOS draws the title bar inside them.
     public double GetOwnWindowPixelScale(PlatformPoint point) => 1;
 

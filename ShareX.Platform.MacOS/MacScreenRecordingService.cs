@@ -37,10 +37,18 @@ public sealed class MacScreenRecordingService : IScreenRecordingService
     private readonly ICommandRunner runner;
     private readonly Func<IReadOnlyList<ScreenInfo>> getScreens;
 
+    private readonly string applicationDirectory;
+
     public MacScreenRecordingService(ICommandRunner runner, Func<IReadOnlyList<ScreenInfo>> getScreens)
+        : this(runner, getScreens, AppContext.BaseDirectory)
+    {
+    }
+
+    internal MacScreenRecordingService(ICommandRunner runner, Func<IReadOnlyList<ScreenInfo>> getScreens, string applicationDirectory)
     {
         this.runner = runner;
         this.getScreens = getScreens;
+        this.applicationDirectory = applicationDirectory;
     }
 
     // Homebrew on Apple silicon and Intel, and MacPorts. Applications started from the Dock or Finder do not have these on PATH.
@@ -53,7 +61,9 @@ public sealed class MacScreenRecordingService : IScreenRecordingService
         : FeatureSupport.RequiresTool("FFmpeg (brew install ffmpeg, or set its path in ShareX's FFmpeg options)");
 
     private bool HasFFmpeg(string? ffmpegPath) =>
-        (!string.IsNullOrEmpty(ffmpegPath) && System.IO.File.Exists(ffmpegPath)) || runner.Exists("ffmpeg") ||
+        (!string.IsNullOrEmpty(ffmpegPath) && System.IO.File.Exists(ffmpegPath)) ||
+        // A packaged build can ship its own, which GetDefaultFFmpegPath prefers.
+        System.IO.File.Exists(System.IO.Path.Combine(applicationDirectory, "ffmpeg")) || runner.Exists("ffmpeg") ||
         ToolDirectories.Any(directory => System.IO.File.Exists(System.IO.Path.Combine(directory, "ffmpeg")));
 
     public IReadOnlyList<string> GetSupportedDevices() => ["avfoundation"];

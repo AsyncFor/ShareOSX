@@ -63,6 +63,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>ShareX records audio with screen recordings when you choose a microphone.</string>
+  <key>NSCameraUsageDescription</key><string>ShareX shows your camera in screen recordings when you turn on the camera overlay.</string>
   <key>NSAppleEventsUsageDescription</key><string>ShareX reads the active window's title for file names and window capture.</string>
   <key>CFBundleDocumentTypes</key>
   <array>

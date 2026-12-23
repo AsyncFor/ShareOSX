@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ShareX.Platform.Tests" />
+    <InternalsVisibleTo Include="ShareX.ScreenRecordingLib.MacOS" />
   </ItemGroup>
 
   <ItemGroup>

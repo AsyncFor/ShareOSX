@@ -80,6 +80,13 @@ public sealed class MacPlatformServices : IPlatformServices
 
     public IScreenRecordingService ScreenRecording { get; }
 
+    /// <summary>
+    /// Set by the application, which references ShareX.ScreenRecordingLib.MacOS; this project does not, so that the other
+    /// programs using it stay free of the recorder's dependencies.
+    /// </summary>
+    public INativeScreenRecorderService NativeScreenRecorder { get; init; } =
+        new UnsupportedNativeScreenRecorderService("This program does not include ShareX's own screen recorder.");
+
     /// <summary>Created on first use, from the main thread, because Carbon installs its handler on the application event target.</summary>
     public IHotkeyService Hotkeys => hotkeys.Value;
 

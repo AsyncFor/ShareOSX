@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>ShareX.ScreenRecordingLib.MacOS</RootNamespace>
+    <AssemblyName>ShareX.ScreenRecordingLib.MacOS</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Platforms>x64;ARM64</Platforms>
+    <Description>ShareX's screen recorder for macOS (ScreenCaptureKit and AVFoundation).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShareX.Platform.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Separate from ShareX.Platform.MacOS, whose other users must not pull in ShareX.HelpersLib and Avalonia. -->
+    <ProjectReference Include="..\ShareX.Platform\ShareX.Platform.csproj" />
+    <ProjectReference Include="..\ShareX.Platform.MacOS\ShareX.Platform.MacOS.csproj" />
+    <!-- GIF recordings use ShareX's GIF encoder. -->
+    <ProjectReference Include="..\ShareX.HelpersLib\ShareX.HelpersLib.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Audio mixing and timing are the same as in the Windows recorder, which only builds for Windows. -->
+    <Compile Include="..\ShareX.ScreenRecordingLib\Audio\AudioMixer.cs" Link="Audio\AudioMixer.cs" />
+    <Compile Include="..\ShareX.ScreenRecordingLib\RecordingClock.cs" Link="RecordingClock.cs" />
+  </ItemGroup>
+
+  <!-- The native library, only for macOS targets. Macs with Xcode or its command line tools compile it, other hosts use
+       Native/prebuilt when it exists. Without it ShareX records with FFmpeg. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))">
+    <RecorderArchitecture Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">arm64</RecorderArchitecture>
+    <RecorderArchitecture Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' != 'Arm64'">x86_64</RecorderArchitecture>
+    <RecorderArchitecture Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">arm64</RecorderArchitecture>
+    <RecorderArchitecture Condition="$(RuntimeIdentifier.EndsWith('-x64'))">x86_64</RecorderArchitecture>
+    <!-- /usr/bin/xcrun exists without the tools, so look for what it would run. -->
+    <RecorderCompile Condition="$([MSBuild]::IsOSPlatform('OSX')) And (Exists('/Library/Developer/CommandLineTools/usr/bin/clang') Or Exists('/Applications/Xcode.app') Or Exists('/var/db/xcode_select_link') Or '$(DEVELOPER_DIR)' != '')">true</RecorderCompile>
+    <RecorderLibrary>$(MSBuildProjectDirectory)/Native/prebuilt/libsharexrecorder.dylib</RecorderLibrary>
+    <RecorderLibrary Condition="'$(RecorderCompile)' == 'true'">$(MSBuildProjectDirectory)/obj/macos-$(RecorderArchitecture)/libsharexrecorder.dylib</RecorderLibrary>
+    <RecorderScript>$(MSBuildProjectDirectory)/../Scripts/build-macos-recorder.sh</RecorderScript>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RecorderLibrary)' != '' And ('$(RecorderCompile)' == 'true' Or Exists('$(RecorderLibrary)'))">
+    <!-- Always: the output directory is shared by both architectures, so a newer file there can be the wrong one. -->
+    <None Include="$(RecorderLibrary)" Link="libsharexrecorder.dylib" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
+  <Target Name="BuildRecorderNative" BeforeTargets="BeforeBuild" Condition="'$(RecorderCompile)' == 'true'"
+          Inputs="$(MSBuildProjectDirectory)/Native/recorder.m;$(RecorderScript)" Outputs="$(RecorderLibrary)">
+    <Exec Command="bash &quot;$(RecorderScript)&quot; &quot;$(RecorderLibrary)&quot; $(RecorderArchitecture)" />
+  </Target>
+</Project>

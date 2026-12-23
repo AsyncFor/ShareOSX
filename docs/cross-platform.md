@@ -12,6 +12,7 @@ This document describes the **target** architecture. At the branch point (`devel
 | `ShareX.Platform.Windows` | `net11.0` and `net11.0-windows10.0.22621.0` | Win32, COM and WinRT implementations. Behaviour is identical to the code they replace. The Windows SDK target adds WinRT features (the native screen recorder). |
 | `ShareX.Platform.MacOS` | `net11.0` | AppKit, CoreGraphics, Carbon, Keychain and LaunchAgent implementations. |
 | `ShareX.Platform.Linux` | `net11.0` | X11, Wayland (portals, wlroots tools, Hyprland and sway IPC), freedesktop.org (XDG, D-Bus, Secret Service, thumbnails). |
+| `ShareX.ScreenRecordingLib.MacOS` | `net11.0` | The macOS native screen recorder and its native library (`Native/recorder.m`). Used by the application and the tests only, so other users of `ShareX.Platform.MacOS` do not pull in `ShareX.HelpersLib` and Avalonia. |
 | `ShareX.Platform.Tests` | `net11.0` | xUnit tests for parsers and argument building; run on all three operating systems. |
 | `ShareX.HelpersLib`, `ShareX.UploadersLib`, `ShareX.HistoryLib`, `ShareX.ImageEffectsLib`, `ShareX.ScreenCaptureLib`, `ShareX.Tools`, `ShareX.ImageEditor`, `ShareX.Avalonia`, `ShareX.NativeMessagingHost` | `net11.0` | Portable code. Anything that needs the operating system goes through `PlatformServices.Current`. |
 | `ShareX` | `net11.0` and `net11.0-windows10.0.22621.0` | The application. Chooses the platform services at start up; contains no operating system code itself. |
@@ -27,7 +28,8 @@ This document describes the **target** architecture. At the branch point (`devel
 | `IStartupService` | Run registry key | LaunchAgent plist | XDG autostart `.desktop` | XDG autostart `.desktop` |
 | `IClipboardService` | Win32 clipboard | NSPasteboard | xclip or xsel | wl-clipboard (also used for copying, since Wayland apps cannot read the XWayland clipboard) |
 | `IScreenCaptureService` | GDI, HDR tone mapping, window and transparent window capture | `screencapture` (Screen Recording permission); cursor from NSCursor | Xlib | grim on wlroots, otherwise the xdg-desktop-portal Screenshot interface |
-| `IScreenRecordingService` | FFmpeg gdigrab, ddagrab, DirectShow | FFmpeg avfoundation | FFmpeg x11grab | wf-recorder into FFmpeg on Hyprland and sway; ScreenCast portal with GStreamer's PipeWire plugin on GNOME, KDE and others |
+| `IScreenRecordingService` | FFmpeg gdigrab, ddagrab, DirectShow | FFmpeg avfoundation: the fallback for the native recorder, used on macOS 13 | FFmpeg x11grab | wf-recorder into FFmpeg on Hyprland and sway; ScreenCast portal with GStreamer's PipeWire plugin on GNOME, KDE and others |
+| `INativeScreenRecorderService` | Windows Graphics Capture, Media Foundation, WASAPI | macOS 14+: ScreenCaptureKit and AVAssetWriter, with system audio, microphone and camera | Not available: FFmpeg records | Not available: FFmpeg records |
 | `IHotkeyService` | RegisterHotKey | Carbon hot keys | XGrabKey | Hyprland: portal GlobalShortcuts with keys bound by ShareX; sway: IPC binds; GNOME, KDE: portal GlobalShortcuts (needs the `sharex.desktop` entry) |
 | `IWindowService` | Win32 windows and child controls, cursor, overlays | CGWindowList | EWMH, XShape | Hyprland and sway IPC only |
 | `IWindowManagementService` | Inspect, top most, opacity, borderless | Inspect (CGWindowList, NSRunningApplication); changing other windows not allowed by macOS | EWMH | Hyprland and sway IPC only |
@@ -106,6 +108,8 @@ The Cross-platform workflow packages and starts the app for arm64 (`macos-latest
 ## Building
 
 .NET 11 SDK on every operating system.
+
+The macOS recorder's native library, `libsharexrecorder.dylib`, is built from `ShareX.ScreenRecordingLib.MacOS/Native/recorder.m` by `Scripts/build-macos-recorder.sh`, which needs the Xcode command line tools. Builds on other systems, or without the tools, work without the library; such a build of ShareX records with FFmpeg on macOS.
 
 ShareX uses its own build of Avalonia (the `ShareX/Avalonia` fork: Wayland support and the fixes ShareX needs). `Directory.Packages.props` names the package version and `NuGet.config` restores it from `../Avalonia/artifacts/nuget`, next to this checkout, before nuget.org. The package version has no NuGet feed behind it. To build locally, clone `ShareX/Avalonia` next to ShareX at the commit that `AVALONIA_FORK_REF` in `.github/workflows/platform.yml` names, then run `./build.sh --target CreateNugetPackages --configuration Release --pack-desktop-only --skip-tests --force-nuget-version <version>` there (macOS also needs `--target CompileNative` first, on a Mac, for `libAvalonia.Native.OSX.dylib`). The Cross-platform workflow does exactly that in its `avalonia-native` and `avalonia-packages` jobs, caches the result by commit, and hands the packages to every other job. When the fork moves, change the package version in `Directory.Packages.props` and `AVALONIA_FORK_REF` together.
 
