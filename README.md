@@ -21,9 +21,10 @@ The app is not notarized by Apple, so macOS blocks it the first time. Move Share
 
 ### For maintainers
 
-The builds are made on Linux by `.github/workflows/build-macos.yml`, so two things are prepared elsewhere:
+The builds are made on Linux by `.github/workflows/build-macos.yml`, so three things are prepared elsewhere:
 
 - **Recorder library.** After changing the sources in `ShareX.ScreenRecordingLib.MacOS/Native`, run `Scripts/build-macos-recorder.sh` on a Mac and commit `Native/prebuilt/libsharexrecorder.dylib`. `Scripts/build-macos-recorder.sh --check` verifies it against the sources, and the release build stops if it does not match.
+- **Signing certificate.** Releases are signed with a certificate made for these builds, `ShareOSX (AsyncFor)`, not one from Apple. It keeps macOS permissions such as Screen Recording across updates. It is stored in the `macos-signing` environment as `MACOS_SIGNING_CERTIFICATE` (the .p12, base64) and `MACOS_SIGNING_PASSWORD`; with another certificate, users have to allow the permissions again.
 - **Avalonia packages.** When the Avalonia version in `Directory.Packages.props` changes, publish the new packages from a run of ShareX's Cross-platform workflow before building:
 
   ```sh

@@ -44,6 +44,7 @@ if [ "$(uname -s)" = Darwin ]; then
   darwin=true
 else
   darwin=false
+  # Checked before the long build; Scripts/sign-macos.sh needs it.
   command -v rcodesign >/dev/null || fail "rcodesign is required to sign ShareX.app."
 fi
 
@@ -119,45 +120,9 @@ file -b "$resources/ffmpeg" | grep -q "^Mach-O.*$ffmpeg_arch" || fail "The bundl
 grep -q NSCameraUsageDescription "$app/Contents/Info.plist" || fail "Info.plist has no NSCameraUsageDescription."
 grep -q com.apple.security.device.camera "$entitlements" || fail "The entitlements have no camera access."
 
-if $darwin; then
-  xattr -cr "$app"
+# Ad hoc unless a certificate is given, see the script.
+"$repo/Scripts/sign-macos.sh" "$app"
 
-  sign() {
-    codesign --force --sign - --options runtime "$@"
-  }
-
-  sign_with_entitlements() {
-    sign --entitlements "$entitlements" "$1"
-  }
-else
-  sign() {
-    rcodesign sign --code-signature-flags runtime "$@"
-  }
-
-  sign_with_entitlements() {
-    sign --entitlements-xml-file "$entitlements" "$1"
-  }
-fi
-
-# Nested code has to be signed before the bundle.
-while IFS= read -r -d '' path; do
-  case "$(file -b "$path")" in
-    Mach-O*executable*) sign_with_entitlements "$path" ;;
-    Mach-O*) sign "$path" ;;
-  esac
-done < <(find "$resources" -type f -print0)
-
-sign_with_entitlements "$macos/ShareX_NativeMessagingHost"
-sign_with_entitlements "$app"
-
-if $darwin; then
-  codesign --verify --strict --deep "$app"
-  plutil -lint "$app/Contents/Info.plist"
-else
-  python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' "$app/Contents/Info.plist"
-fi
-
-[ -f "$app/Contents/_CodeSignature/CodeResources" ] || fail "The bundle was not signed."
 for path in "$macos"/*; do
   [ -e "$path" ] || fail "Broken link: $path"
 done

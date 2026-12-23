@@ -21,17 +21,17 @@ concurrency:
   # Never stop a run that may be publishing a release
   cancel-in-progress: ${{ github.ref != 'refs/heads/cross-platform' }}
 
+env:
+  # rcodesign reads variables that start with RCODESIGN_ as its configuration
+  SIGNING_TOOL_VERSION: "0.29.0"
+  SIGNING_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+
 jobs:
   build:
     name: Build (${{ matrix.arch }})
     # Cross compiled, because macOS runners are often not available
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
-    env:
-      # rcodesign reads variables that start with RCODESIGN_ as its configuration
-      SIGNING_TOOL_VERSION: "0.29.0"
-      SIGNING_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
 
     strategy:
       fail-fast: false
@@ -85,10 +85,7 @@ jobs:
 
       # Artifacts do not keep symbolic links and executable permissions, which the signed bundle needs, so the script zips it
       - name: Package
-        run: |
-          Scripts/release-macos.sh "${{ matrix.arch }}" "$SHAREX_VERSION" "$RUNNER_TEMP/package"
-          name="ShareX-$SHAREX_VERSION-macos-${{ matrix.arch }}.zip"
-          echo "\`$(sha256sum "$RUNNER_TEMP/package/$name" | cut -d ' ' -f 1)\` $name" >> "$GITHUB_STEP_SUMMARY"
+        run: Scripts/release-macos.sh "${{ matrix.arch }}" "$SHAREX_VERSION" "$RUNNER_TEMP/package"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -97,9 +94,73 @@ jobs:
           path: ${{ runner.temp }}/package/*.zip
           if-no-files-found: error
 
+  # Apart from the build, so that no code from ShareX or its packages runs where the certificate is
+  sign:
+    name: Sign
+    needs: build
+    if: github.ref == 'refs/heads/cross-platform' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the certificate, for the cross-platform branch only
+    environment: macos-signing
+
+    steps:
+      - name: Checkout signing script
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            Scripts/sign-macos.sh
+            Scripts/macos/ShareX.entitlements
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Install rcodesign
+        run: |
+          name="apple-codesign-$SIGNING_TOOL_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$SIGNING_TOOL_VERSION/$name.tar.gz"
+          echo "$SIGNING_TOOL_SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: macOS-*
+          path: Unsigned
+          merge-multiple: true
+
+      - name: Sign
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        run: |
+          [ -n "$CERTIFICATE" ] && [ -n "$PASSWORD" ] || { echo "::error::The macos-signing environment has no certificate."; exit 1; }
+          umask 077
+          export SIGNING_CERTIFICATE_FILE="$RUNNER_TEMP/certificate.p12" SIGNING_PASSWORD_FILE="$RUNNER_TEMP/password"
+          trap 'rm -f "$SIGNING_CERTIFICATE_FILE" "$SIGNING_PASSWORD_FILE"' EXIT
+          base64 --decode <<<"$CERTIFICATE" > "$SIGNING_CERTIFICATE_FILE"
+          printf '%s' "$PASSWORD" > "$SIGNING_PASSWORD_FILE"
+          unset CERTIFICATE PASSWORD
+          umask 022
+
+          mkdir Signed
+          for package in Unsigned/ShareX-*-macos-*.zip; do
+            work="$(mktemp -d)"
+            unzip -q "$package" -d "$work"
+            Scripts/sign-macos.sh "$work/ShareX.app"
+            (cd "$work" && zip -qry "$GITHUB_WORKSPACE/Signed/${package##*/}" ShareX.app)
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed
+          path: Signed/*.zip
+          if-no-files-found: error
+
   release:
     name: Release
-    needs: build
+    needs: sign
     if: github.ref == 'refs/heads/cross-platform' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
@@ -110,9 +171,8 @@ jobs:
       - name: Download artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: macOS-*
+          name: signed
           path: Output
-          merge-multiple: true
 
       - name: Release
         env:
