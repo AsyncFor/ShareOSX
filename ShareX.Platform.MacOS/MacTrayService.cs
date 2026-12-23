@@ -68,7 +68,7 @@ internal sealed unsafe class MacTraySession : ITraySession
     private const nint LeftMouseUp = 2, RightMouseUp = 4, OtherMouseUp = 26;
     private const nint ActionMask = (1 << 2) | (1 << 4) | (1 << 26);
     private const nint ControlKeyFlag = 1 << 18;
-    private const nint VariableStatusItemLength = -1;
+    private const double VariableStatusItemLength = -1;
     // Menu bar icons are 18 points high.
     private const double IconSize = 18;
 
@@ -94,7 +94,7 @@ internal sealed unsafe class MacTraySession : ITraySession
         {
             target = ObjC.Send(ObjC.Send(GetTargetClass(), "alloc"), "init");
             IntPtr statusBar = ObjC.Send(ObjC.GetClass("NSStatusBar"), "systemStatusBar");
-            statusItem = ObjC.Send(ObjC.Send(statusBar, "statusItemWithLength:", VariableStatusItemLength), "retain");
+            statusItem = ObjC.Send(ObjC.SendWithDouble(statusBar, "statusItemWithLength:", VariableStatusItemLength), "retain");
             IntPtr button = ObjC.Send(statusItem, "button");
 
             if (statusItem == IntPtr.Zero || button == IntPtr.Zero)

@@ -106,6 +106,13 @@ internal static unsafe partial class ObjC
     public static IntPtr Send(IntPtr receiver, string selector, IntPtr arg1, IntPtr arg2, IntPtr arg3) =>
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr>)msgSend)(receiver, Selector(selector), arg1, arg2, arg3);
 
+    /// <summary>
+    /// Methods taking one CGFloat, such as statusItemWithLength:. It goes in a floating point register, so through the integer
+    /// overload the method reads whatever is left there: the menu bar icon got a length of 0 and was invisible.
+    /// </summary>
+    public static IntPtr SendWithDouble(IntPtr receiver, string selector, double arg1) =>
+        ((delegate* unmanaged<IntPtr, IntPtr, double, IntPtr>)msgSend)(receiver, Selector(selector), arg1);
+
     /// <summary>-[NSWindow initWithContentRect:styleMask:backing:defer:].</summary>
     public static IntPtr SendInitWithRect(IntPtr receiver, string selector, CoreGraphics.CGRect rect, nuint styleMask, nuint backing, bool defer) =>
         ((delegate* unmanaged<IntPtr, IntPtr, CoreGraphics.CGRect, nuint, nuint, byte, IntPtr>)msgSend)(receiver, Selector(selector), rect, styleMask, backing, defer ? (byte)1 : (byte)0);
