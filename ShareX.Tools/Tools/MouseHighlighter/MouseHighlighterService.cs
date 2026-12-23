@@ -25,8 +25,8 @@
 
 using Avalonia.Controls;
 using Avalonia.Threading;
-using ShareX.AvaloniaUI.Integration;
 using ShareX.HelpersLib;
+using ShareX.Platform;
 using System.Diagnostics;
 using DrawingPoint = System.Drawing.Point;
 
@@ -41,14 +41,14 @@ internal sealed class MouseHighlight
     public bool Crosshairs { get; init; }
 }
 
-// Animation state stays on the Avalonia UI thread. The mouse hook has its own
-// message loop and only communicates through the nonblocking input buffer.
-internal sealed class MouseHighlighterService : IDisposable
+// Animation state stays on the Avalonia UI thread. The platform mouse hook runs on its own
+// thread and only communicates through the nonblocking input buffer.
+internal sealed class MouseHighlighterService : IDisposable, IGlobalMouseListener
 {
     private readonly List<MouseHighlighterOverlayWindow> _windows = [];
     private readonly List<MouseHighlight> _highlights = [];
     private readonly DispatcherTimer _timer;
-    private readonly MouseHighlighterMouseHook? _hook;
+    private readonly IDisposable? _hook;
     private readonly MouseHighlighterInputBuffer _input;
     private readonly Window _screenProbe = new();
     private readonly long _startTimestamp = Stopwatch.GetTimestamp();
@@ -58,13 +58,12 @@ internal sealed class MouseHighlighterService : IDisposable
     public DrawingPoint CursorPosition { get; private set; }
     public IReadOnlyList<MouseHighlight> Highlights => _highlights;
     public double Time => Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds;
-#if MACOS
-    // Replaced as a whole, so other threads can read it.
-    public uint[] OverlayWindowIds { get; private set; } = [];
-#endif
 
     public MouseHighlighterService(MouseHighlighterOptions options)
     {
+        FeatureSupport support = MouseHighlighterManager.Support;
+        if (!support.IsSupported) throw new PlatformNotSupportedException(support.Reason);
+
         Options = options;
         options.Validate();
         CursorPosition = CaptureHelpers.GetCursorPosition();
@@ -73,11 +72,7 @@ internal sealed class MouseHighlighterService : IDisposable
         _timer.Tick += OnTick;
         try
         {
-#if MACOS
-            _hook = new MouseHighlighterMouseHook(_input, OnInput);
-#else
-            _hook = new MouseHighlighterMouseHook(_input);
-#endif
+            _hook = PlatformServices.Current.Input.HookMouse(this);
             CreateOverlays();
             _screenProbe.Screens.Changed += OnScreensChanged;
             _timer.Start();
@@ -96,20 +91,7 @@ internal sealed class MouseHighlighterService : IDisposable
         _highlights.Clear();
         Array.Clear(_heldHighlights);
         _input.DiscardPendingEvents();
-#if MACOS
-        _timer.Start();
-#endif
     }
-
-#if MACOS
-    // The timer only runs while something animates, so input that changes the picture restarts it.
-    private void OnInput(bool button)
-    {
-        if (button || IsCircleAlwaysVisible) _timer.Start();
-    }
-
-    private bool IsCircleAlwaysVisible => Options.Mode == MouseHighlightMode.Circle && Options.AlwaysColor.A > 0;
-#endif
 
     private void CreateOverlays()
     {
@@ -117,13 +99,10 @@ internal sealed class MouseHighlighterService : IDisposable
         // sizes stay in physical pixels, including monitors left of the origin.
         foreach (var screen in _screenProbe.Screens.All)
         {
-            MouseHighlighterOverlayWindow window = new(this, screen.GetPixelBounds());
+            MouseHighlighterOverlayWindow window = new(this, screen.Bounds);
             _windows.Add(window);
             window.Refresh();
         }
-#if MACOS
-        OverlayWindowIds = [.. _windows.Select(window => window.WindowId)];
-#endif
     }
 
     private void OnScreensChanged(object? sender, EventArgs e)
@@ -132,10 +111,6 @@ internal sealed class MouseHighlighterService : IDisposable
         {
             foreach (MouseHighlighterOverlayWindow window in _windows) window.Dispose();
             _windows.Clear();
-#if MACOS
-            // The new arrangement can change how many pixels a point has.
-            _hook?.UpdateScale();
-#endif
             CreateOverlays();
         }
         catch (Exception ex) { MouseHighlighterManager.StopOnError(this, ex); }
@@ -211,14 +186,6 @@ internal sealed class MouseHighlighterService : IDisposable
 
     private void OnTick(object? sender, EventArgs e)
     {
-        if (_hook?.Failure is Exception failure)
-        {
-            MouseHighlighterManager.StopOnError(this, failure);
-            return;
-        }
-#if MACOS
-        DrawingPoint previousPosition = CursorPosition;
-#endif
         ProcessPendingInput();
         double time = Time;
         _highlights.RemoveAll(highlight => highlight.Released.HasValue &&
@@ -236,11 +203,14 @@ internal sealed class MouseHighlighterService : IDisposable
             foreach (MouseHighlighterOverlayWindow window in _windows) window.Refresh();
         }
         catch (Exception ex) { MouseHighlighterManager.StopOnError(this, ex); }
-#if MACOS
-        // A circle that follows a moving cursor keeps the frame rate; anything else without highlights is idle.
-        if (_highlights.Count == 0 && !(IsCircleAlwaysVisible && CursorPosition != previousPosition)) _timer.Stop();
-#endif
     }
+
+    // Called on the hook thread.
+    void IGlobalMouseListener.OnMove(PlatformPoint position) => _input.SetPosition(new DrawingPoint(position.X, position.Y));
+
+    void IGlobalMouseListener.OnButton(GlobalMouseButtonEvent buttonEvent) =>
+        _input.PublishButton(new MouseHighlighterButtonEvent((MouseHighlightButton)buttonEvent.Button, buttonEvent.Pressed,
+            new DrawingPoint(buttonEvent.Position.X, buttonEvent.Position.Y), buttonEvent.Timestamp));
 
     public void Dispose()
     {

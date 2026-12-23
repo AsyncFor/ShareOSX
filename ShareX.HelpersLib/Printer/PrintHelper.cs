@@ -23,23 +23,19 @@
 
 #endregion License Information (GPL v3)
 
+using ShareX.AvaloniaUI.Integration;
+using ShareX.Platform;
 using SkiaSharp;
 using System;
 using System.Drawing;
 using Image = SkiaSharp.SKBitmap;
-#if WINDOWS
-using System.Drawing.Printing;
 using MessageBox = ShareX.AvaloniaUI.MessageBox;
 using MessageBoxButtons = ShareX.AvaloniaUI.MessageBoxButtons;
 using MessageBoxIcon = ShareX.AvaloniaUI.MessageBoxIcon;
-#else
-using ShareX.AvaloniaUI.Integration;
-using ShareX.AvaloniaUI.MacOS;
-using System.IO;
-#endif
 
 namespace ShareX.HelpersLib
 {
+    /// <summary>Prints an image or text. Pages are rendered here with Skia; <see cref="IPrintService"/> picks the printer and prints them.</summary>
     public class PrintHelper : IDisposable
     {
         public PrintType PrintType { get; private set; }
@@ -56,47 +52,26 @@ namespace ShareX.HelpersLib
             }
         }
 
-#if WINDOWS
-        private PrintDocument printDocument;
+        private readonly PrintOptions printOptions = new PrintOptions();
         private PrintTextHelper printTextHelper;
-#endif
+
+        private static IPrintService PrintService => PlatformServices.Current.Printing;
 
         public PrintHelper(Image image)
         {
             PrintType = PrintType.Image;
             Image = image;
-#if WINDOWS
-            InitPrint();
-#endif
         }
 
         public PrintHelper(string text)
         {
             PrintType = PrintType.Text;
             Text = text;
-#if WINDOWS
             printTextHelper = new PrintTextHelper();
             printTextHelper.Text = Text;
-            InitPrint();
-#endif
         }
 
-#if WINDOWS
-        private void InitPrint()
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                printDocument = new PrintDocument { PrintController = new StandardPrintController() };
-                printDocument.BeginPrint += printDocument_BeginPrint;
-                printDocument.PrintPage += printDocument_PrintPage;
-            }
-        }
-
-        public void Dispose() => printDocument?.Dispose();
-#else
-        // Nothing to release, but callers dispose the helper on every platform.
-        public void Dispose() { }
-#endif
+        public void Dispose() => (printOptions.PlatformData as IDisposable)?.Dispose();
 
         public void ShowPreview()
         {
@@ -105,10 +80,12 @@ namespace ShareX.HelpersLib
 
         internal (SKBitmap Bitmap, bool HasMore) RenderPreviewPage(int pageIndex)
         {
-            (Size size, Rectangle margin) = GetPageLayout();
+            PrintPageSetup setup = PrintService.Support.IsSupported ? PrintService.GetPageSetup(printOptions) : PrintPageSetup.Letter;
+            Size size = new(setup.Width, setup.Height);
             if (PrintType == PrintType.Image) return (RenderImagePage(Image, size, Settings), false);
             PrintTextHelper renderer = new() { Text = Text, Font = Settings.TextFont };
             renderer.BeginPrint();
+            Rectangle margin = ToRectangle(setup.MarginBounds);
             SKBitmap page = null;
             bool hasMore = false;
             for (int index = 0; index <= pageIndex; index++)
@@ -120,30 +97,19 @@ namespace ShareX.HelpersLib
             return (page, hasMore);
         }
 
-#if WINDOWS
-        // Page size and margin bounds in hundredths of an inch.
-        private (Size Size, Rectangle Margin) GetPageLayout()
-        {
-            PageSettings pageSettings = printDocument?.PrinterSettings.IsValid == true ? printDocument.DefaultPageSettings : null;
-            Size size = pageSettings?.Bounds.Size ?? new Size(850, 1100);
-            Margins margins = pageSettings?.Margins ?? new Margins(100, 100, 100, 100);
-            Rectangle margin = new(margins.Left, margins.Top, size.Width - margins.Left - margins.Right, size.Height - margins.Top - margins.Bottom);
-            return (size, margin);
-        }
-
         public void TryDefaultPrinterOverride()
         {
-            string defaultPrinterName = printDocument.PrinterSettings.PrinterName;
-
-            if (!string.IsNullOrEmpty(Settings.DefaultPrinterOverride))
+            if (string.IsNullOrEmpty(Settings.DefaultPrinterOverride))
             {
-                printDocument.PrinterSettings.PrinterName = Settings.DefaultPrinterOverride;
+                return;
             }
 
-            if (!printDocument.PrinterSettings.IsValid)
+            if (PrintService.IsPrinterInstalled(Settings.DefaultPrinterOverride))
             {
-                printDocument.PrinterSettings.PrinterName = defaultPrinterName;
-
+                printOptions.PrinterName = Settings.DefaultPrinterOverride;
+            }
+            else
+            {
                 MessageBox.Show(string.Format(Localization.Strings.PrintHelper_Invalid_printer_message, Settings.DefaultPrinterOverride),
                     Localization.Strings.PrintHelper_Invalid_printer_name, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -151,8 +117,10 @@ namespace ShareX.HelpersLib
 
         public bool Print()
         {
-            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("A printing backend is required for this platform.");
-            if (Printable && (!Settings.ShowPrintDialog || WindowsPrintDialog.Show(printDocument)))
+            FeatureSupport support = PrintService.Support;
+            if (!support.IsSupported) throw new PlatformNotSupportedException(support.Reason);
+
+            if (Printable && (!Settings.ShowPrintDialog || ShowPrintDialog()))
             {
                 if (PrintType == PrintType.Text)
                 {
@@ -160,95 +128,36 @@ namespace ShareX.HelpersLib
                 }
 
                 TryDefaultPrinterOverride();
-                printDocument.Print();
+                printTextHelper?.BeginPrint();
+                PrintService.Print(printOptions, "ShareX", RenderPrintPage);
                 return true;
             }
 
             return false;
         }
 
-        private void printDocument_BeginPrint(object sender, PrintEventArgs e)
+        private bool ShowPrintDialog() => DesktopServices.Run(() =>
         {
-            if (PrintType == PrintType.Text)
-            {
-                printTextHelper.BeginPrint();
-            }
-        }
+            printOptions.OwnerWindowHandle = DesktopServices.GetWindow()?.TryGetPlatformHandle()?.Handle.ToInt64() ?? 0;
+            return PrintService.ShowPrintDialog(printOptions);
+        });
 
-        private void printDocument_PrintPage(object sender, PrintPageEventArgs e)
+        private PrintedPage RenderPrintPage(PrintPageSetup setup, int pageIndex)
         {
+            Size size = new(setup.Width, setup.Height);
+
             if (PrintType == PrintType.Image)
             {
-                PrintImage(e);
+                using SKBitmap page = RenderImagePage(Image, size, Settings);
+                return new PrintedPage(PlatformImageConverter.ToPixelBuffer(page), false);
             }
-            else if (PrintType == PrintType.Text)
-            {
-                printTextHelper.Font = Settings.TextFont;
-                printTextHelper.PrintPage(e);
-            }
+
+            printTextHelper.Font = Settings.TextFont;
+            using SKBitmap textPage = printTextHelper.RenderPage(size, ToRectangle(setup.MarginBounds), out bool morePages);
+            return textPage == null ? null : new PrintedPage(PlatformImageConverter.ToPixelBuffer(textPage), morePages);
         }
 
-        private void PrintImage(PrintPageEventArgs args)
-        {
-            using SKBitmap page = RenderImagePage(Image, args.PageBounds.Size, Settings);
-            WindowsPrintInterop.DrawImage(args, page, args.PageBounds);
-        }
-#else
-        // Page size and margin bounds in hundredths of an inch; macOS reports paper sizes in points.
-        private static (Size Size, Rectangle Margin) GetPageLayout()
-        {
-            Size size = DesktopServices.Run(() =>
-            {
-                MacOSNative.GetPaperSize(out double width, out double height);
-                return new Size((int)Math.Round(width / 0.72), (int)Math.Round(height / 0.72));
-            });
-            return (size, new Rectangle(100, 100, size.Width - 200, size.Height - 200));
-        }
-
-        public bool Print()
-        {
-            if (!Printable) return false;
-            byte[] pdf = CreatePdf();
-            string printerName = string.IsNullOrEmpty(Settings.DefaultPrinterOverride) ? null : Settings.DefaultPrinterOverride;
-            return DesktopServices.Run(() => MacOSNative.PrintPdf(pdf, "ShareX", printerName, Settings.ShowPrintDialog));
-        }
-
-        private byte[] CreatePdf()
-        {
-            (Size size, Rectangle margin) = GetPageLayout();
-            using MemoryStream stream = new();
-            using (SKDocument document = SKDocument.CreatePdf(stream))
-            {
-                if (PrintType == PrintType.Image)
-                {
-                    using SKBitmap page = RenderImagePage(Image, size, Settings);
-                    AddPage(document, page, size);
-                }
-                else
-                {
-                    PrintTextHelper renderer = new() { Text = Text, Font = Settings.TextFont };
-                    renderer.BeginPrint();
-                    bool hasMore;
-                    do
-                    {
-                        using SKBitmap page = renderer.RenderPage(size, margin, out hasMore);
-                        if (page != null) AddPage(document, page, size);
-                    }
-                    while (hasMore);
-                }
-                document.Close();
-            }
-            return stream.ToArray();
-        }
-
-        private static void AddPage(SKDocument document, SKBitmap page, Size size)
-        {
-            float width = size.Width * 0.72f, height = size.Height * 0.72f;
-            using SKCanvas canvas = document.BeginPage(width, height);
-            canvas.DrawBitmap(page, SKRect.Create(width, height));
-            document.EndPage();
-        }
-#endif
+        private static Rectangle ToRectangle(PlatformRectangle rectangle) => new(rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
 
         internal static SKBitmap RenderImagePage(SKBitmap source, Size pageSize, PrintSettings settings)
         {

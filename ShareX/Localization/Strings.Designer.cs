@@ -1622,6 +1622,15 @@ namespace ShareX.Localization {
                 return ResourceManager.GetString("ApplicationSettingsWindow_OnTrayIconMiddleClickLabel", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The desktop tray does not expose middle-click events..
+        /// </summary>
+        public static string ApplicationSettingsWindow_TrayMiddleClickUnavailable {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_TrayMiddleClickUnavailable", resourceCulture);
+            }
+        }
         public static string ApplicationSettingsWindow_EditQuickTaskMenu {
             get {
                 return ResourceManager.GetString("ApplicationSettingsWindow_EditQuickTaskMenu", resourceCulture);
@@ -1685,6 +1694,26 @@ namespace ShareX.Localization {
         public static string ApplicationSettingsWindow_Integration {
             get {
                 return ResourceManager.GetString("ApplicationSettingsWindow_Integration", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_RunAtSignIn {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_RunAtSignIn", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_ShowUploadInFileManager {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_ShowUploadInFileManager", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_ShowEditInFileManager {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_ShowEditInFileManager", resourceCulture);
+            }
+        }
+        public static string ApplicationSettingsWindow_ShowPhotoEditorInFileManager {
+            get {
+                return ResourceManager.GetString("ApplicationSettingsWindow_ShowPhotoEditorInFileManager", resourceCulture);
             }
         }
         public static string ApplicationSettingsWindow_Windows {
@@ -2160,26 +2189,6 @@ namespace ShareX.Localization {
         public static string ApplicationSettingsWindow_AdvancedApplication {
             get {
                 return ResourceManager.GetString("ApplicationSettingsWindow_AdvancedApplication", resourceCulture);
-            }
-        }
-        public static string ApplicationSettingsWindow_StartAtLogin {
-            get {
-                return ResourceManager.GetString("ApplicationSettingsWindow_StartAtLogin", resourceCulture);
-            }
-        }
-        public static string ApplicationSettingsWindow_StartAtLoginRequiresApproval {
-            get {
-                return ResourceManager.GetString("ApplicationSettingsWindow_StartAtLoginRequiresApproval", resourceCulture);
-            }
-        }
-        public static string ApplicationSettingsWindow_ShowProgressInDock {
-            get {
-                return ResourceManager.GetString("ApplicationSettingsWindow_ShowProgressInDock", resourceCulture);
-            }
-        }
-        public static string ApplicationSettingsWindow_DontShowPrintDialog {
-            get {
-                return ResourceManager.GetString("ApplicationSettingsWindow_DontShowPrintDialog", resourceCulture);
             }
         }
         public static string ApplicationSettingsWindow_AdvancedHotkeys {
@@ -3075,6 +3084,11 @@ namespace ShareX.Localization {
                 return ResourceManager.GetString("TaskSettingsWindow_CaptureWindowWithShadow", resourceCulture);
             }
         }
+        public static string TaskSettingsWindow_CaptureOptionUnavailable {
+            get {
+                return ResourceManager.GetString("TaskSettingsWindow_CaptureOptionUnavailable", resourceCulture);
+            }
+        }
         public static string TaskSettingsWindow_SelectRegionWithEllipsis {
             get {
                 return ResourceManager.GetString("TaskSettingsWindow_SelectRegionWithEllipsis", resourceCulture);
@@ -3428,6 +3442,11 @@ namespace ShareX.Localization {
         public static string TaskSettingsWindow_Sounds {
             get {
                 return ResourceManager.GetString("TaskSettingsWindow_Sounds", resourceCulture);
+            }
+        }
+        public static string TaskSettingsWindow_SoundUnavailable {
+            get {
+                return ResourceManager.GetString("TaskSettingsWindow_SoundUnavailable", resourceCulture);
             }
         }
         public static string TaskSettingsWindow_ToastNotification {
@@ -5460,11 +5479,6 @@ namespace ShareX.Localization {
                 return ResourceManager.GetString("Error", resourceCulture);
             }
         }
-        public static string ScreenCapturePermission_Required {
-            get {
-                return ResourceManager.GetString("ScreenCapturePermission_Required", resourceCulture);
-            }
-        }
         public static string ScreenColorPicker {
             get {
                 return ResourceManager.GetString("ScreenColorPicker", resourceCulture);
@@ -5605,6 +5619,11 @@ namespace ShareX.Localization {
                 return ResourceManager.GetString("HotkeyManager_ShowFailedHotkeys_Unable_to_register_hotkey", resourceCulture);
             }
         }
+        public static string ScreenCaptureFailed {
+            get {
+                return ResourceManager.GetString("ScreenCaptureFailed", resourceCulture);
+            }
+        }
         public static string ScreenshotDelay0S {
             get {
                 return ResourceManager.GetString("ScreenshotDelay0S", resourceCulture);
@@ -5638,6 +5657,36 @@ namespace ShareX.Localization {
         public static string StartScreen_Welcome {
             get {
                 return ResourceManager.GetString("StartScreen_Welcome", resourceCulture);
+            }
+        }
+        public static string StartScreen_WelcomeSubtitle {
+            get {
+                return ResourceManager.GetString("StartScreen_WelcomeSubtitle", resourceCulture);
+            }
+        }
+        public static string StartScreen_PlatformNote {
+            get {
+                return ResourceManager.GetString("StartScreen_PlatformNote", resourceCulture);
+            }
+        }
+        public static string StartScreen_PlatformNoteLinux {
+            get {
+                return ResourceManager.GetString("StartScreen_PlatformNoteLinux", resourceCulture);
+            }
+        }
+        public static string StartScreen_PlatformNoteMacOS {
+            get {
+                return ResourceManager.GetString("StartScreen_PlatformNoteMacOS", resourceCulture);
+            }
+        }
+        public static string StartScreen_PersonalizeTitle {
+            get {
+                return ResourceManager.GetString("StartScreen_PersonalizeTitle", resourceCulture);
+            }
+        }
+        public static string StartScreen_PersonalizeSubtitle {
+            get {
+                return ResourceManager.GetString("StartScreen_PersonalizeSubtitle", resourceCulture);
             }
         }
         public static string StartScreen_SettingsNote {

@@ -38,9 +38,8 @@ using DrawingRectangle = System.Drawing.Rectangle;
 namespace ShareX;
 
 /// <summary>
-/// Draws the monitors where the system places them, like the arrangement in its display settings: the primary monitor in
-/// the accent colour, reserved space (taskbar, app bars, menu bar, Dock) shaded, and each monitor's resolution and scale.
-/// Monitor bounds and the cursor position are desktop pixels.
+/// Draws the monitors where Windows places them, like the arrangement in Windows display settings: the primary monitor in
+/// the accent colour, space the taskbar or app bars reserve shaded, and each monitor's resolution and scale.
 /// </summary>
 internal sealed class MonitorLayoutView : Control
 {

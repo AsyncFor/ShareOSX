@@ -28,7 +28,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
-using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.Tools.Ruler;
 using System.Globalization;
@@ -657,13 +656,13 @@ public sealed class RulerOverlayControl : Control
     private PixelPoint ToScreen(Point point)
     {
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
-        return topLevel?.PointToPixel(point) ?? default;
+        return topLevel?.PointToScreen(point) ?? default;
     }
 
     private Point ToClient(int x, int y)
     {
         TopLevel? topLevel = TopLevel.GetTopLevel(this);
-        return topLevel?.PixelToClient(new PixelPoint(x, y)) ?? default;
+        return topLevel?.PointToClient(new PixelPoint(x, y)) ?? default;
     }
 
     private Rect ToClient(DrawingRectangle rectangle)

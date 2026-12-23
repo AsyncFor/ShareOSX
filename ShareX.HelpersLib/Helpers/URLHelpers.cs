@@ -65,18 +65,6 @@ namespace ShareX.HelpersLib
                             ProcessStartInfo psi = new ProcessStartInfo();
                             psi.UseShellExecute = true;
 
-#if MACOS
-                            // An application bundle is a folder, so it has to be opened through Launch Services.
-                            if (HelpersOptions.BrowserPath?.TrimEnd('/').EndsWith(".app", StringComparison.OrdinalIgnoreCase) == true)
-                            {
-                                psi.UseShellExecute = false;
-                                psi.FileName = "/usr/bin/open";
-                                psi.ArgumentList.Add("-a");
-                                psi.ArgumentList.Add(HelpersOptions.BrowserPath);
-                                psi.ArgumentList.Add(url);
-                            }
-                            else
-#endif
                             if (!string.IsNullOrEmpty(HelpersOptions.BrowserPath))
                             {
                                 psi.FileName = HelpersOptions.BrowserPath;

@@ -7,18 +7,25 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Platforms>x64;ARM64</Platforms>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ShareX.ImageEditor.Tests" />
     <AvaloniaResource Include="Assets\closedhand.cur" />
     <AvaloniaResource Include="Assets\Crosshair.cur" />
     <AvaloniaResource Include="Assets\openhand.cur" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ShareX.Platform\ShareX.Platform.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" />
     <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Wayland" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="SkiaSharp" />
@@ -27,23 +34,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ShareX.Icons\ShareX.Icons.csproj" />
   </ItemGroup>
-
-  <!-- macOS hosts compile the native library with the Xcode command line tools, other hosts use the prebuilt one. -->
-  <PropertyGroup Condition="'$(ShareXTargetOS)' == 'macos'">
-    <MacOSNativeArchitecture>arm64</MacOSNativeArchitecture>
-    <MacOSNativeArchitecture Condition="'$(Platform)' == 'x64'">x86_64</MacOSNativeArchitecture>
-    <MacOSNativeLibrary>$(MSBuildProjectDirectory)/MacOS/Native/prebuilt/libsharexmac.dylib</MacOSNativeLibrary>
-    <MacOSNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(MSBuildProjectDirectory)/obj/macos-$(MacOSNativeArchitecture)/libsharexmac.dylib</MacOSNativeLibrary>
-    <MacOSNativeScript>$(MSBuildProjectDirectory)/../Scripts/build-macos-native.sh</MacOSNativeScript>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
-    <MacOSNativeSource Include="$(MSBuildProjectDirectory)/MacOS/Native/*.m" />
-    <None Include="$(MacOSNativeLibrary)" Link="libsharexmac.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <Target Name="BuildMacOSNative" BeforeTargets="BeforeBuild" Condition="'$(ShareXTargetOS)' == 'macos' and $([MSBuild]::IsOSPlatform('OSX'))"
-          Inputs="@(MacOSNativeSource);$(MacOSNativeScript)" Outputs="$(MacOSNativeLibrary)">
-    <Exec Command="bash &quot;$(MacOSNativeScript)&quot; &quot;$(MacOSNativeLibrary)&quot; $(MacOSNativeArchitecture)" />
-  </Target>
 
   <ItemGroup>
     <EmbeddedResource Update="Localization\Strings.resx">

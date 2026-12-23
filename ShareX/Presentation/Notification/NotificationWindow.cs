@@ -35,11 +35,8 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
+using ShareX.Platform;
 using ShareX.AvaloniaUI.Imaging;
-using ShareX.AvaloniaUI.Integration;
-#if MACOS
-using ShareX.AvaloniaUI.MacOS;
-#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
@@ -69,9 +66,8 @@ public partial class NotificationWindow : Window
     private Bitmap? _previewBitmap;
     private bool _durationEnded;
     private bool _pointerInside;
-    private bool _isCardPressed;
-    private bool _isDragCandidate;
-    private bool _fileDragStarted;
+    private CardGesture _gesture;
+    // The drag-and-drop operation itself; it can outlive the gesture, which a button press or release resets.
     private bool _isFileDragActive;
     private Point _dragStart;
     private PointerPressedEventArgs? _dragEvent;
@@ -92,31 +88,32 @@ public partial class NotificationWindow : Window
         _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _hoverTimer.Tick += OnHoverTick;
 
-#if WINDOWS
         ApplyToolWindowStyle();
-#endif
 
         Opened += OnOpened;
         Closed += OnClosed;
     }
 
-#if WINDOWS
     // ShowInTaskbar="False" alone leaves the window in Alt+Tab, so mark it as a tool window
     // before it is first shown, and keep the styles whenever Avalonia rewrites them.
     private void ApplyToolWindowStyle()
     {
-        const uint extraExStyles = (uint)(WindowStyles.WS_EX_TOOLWINDOW | WindowStyles.WS_EX_NOACTIVATE);
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        const uint extraExStyles = 0x00000080 | 0x08000000;
 
         Win32Properties.AddWindowStylesCallback(this, (style, exStyle) => (style, exStyle | extraExStyles));
 
         IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (handle != IntPtr.Zero)
         {
-            WindowInfo info = new(handle);
-            info.ExStyle |= WindowStyles.WS_EX_TOOLWINDOW | WindowStyles.WS_EX_NOACTIVATE;
+            PlatformServices.Current.Windows.SetOverlayStyle(handle, false);
         }
     }
-#endif
 
     public static void Show(NotificationWindowConfig config)
     {
@@ -227,7 +224,7 @@ public partial class NotificationWindow : Window
         PreviewImage.Width = Math.Max(1, Math.Round(source.Width * scale));
         PreviewImage.Height = Math.Max(1, Math.Round(source.Height * scale));
         _previewBitmap = BitmapConversionHelpers.CreatePreview(source,
-            PixelSize.FromSize(new Size(PreviewImage.Width, PreviewImage.Height), this.GetPixelScaling()));
+            PixelSize.FromSize(new Size(PreviewImage.Width, PreviewImage.Height), RenderScaling));
         PreviewImage.Source = _previewBitmap;
         PreviewImage.IsVisible = true;
         PreviewImage.Clip = new RectangleGeometry(
@@ -332,13 +329,6 @@ public partial class NotificationWindow : Window
 
     private void OnOpened(object? sender, EventArgs e)
     {
-#if MACOS
-        // ShowActivated="False" keeps focus where it is; this also keeps the window visible on every space.
-        if (TryGetPlatformHandle() is { } platformHandle)
-        {
-            MacOSNative.MakeNotification(platformHandle.Handle);
-        }
-#endif
         _hoverTimer.Start();
         Dispatcher.UIThread.Post(PositionWindow, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(UpdatePointerInside, DispatcherPriority.Loaded);
@@ -357,13 +347,12 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        PixelRect area = screen.GetPixelWorkingArea();
-        double scaling = screen.GetPixelScaling();
-        PixelSize size = PixelSize.FromSize(Bounds.Size, scaling);
-        int offset = Math.Max(0, _config.Offset) - (int)Math.Round(ShadowMargin * scaling);
+        PixelRect area = screen.WorkingArea;
+        PixelSize size = PixelSize.FromSize(Bounds.Size, screen.Scaling);
+        int offset = Math.Max(0, _config.Offset) - (int)Math.Round(ShadowMargin * screen.Scaling);
         int x = GetHorizontalPosition(_config.Placement, area, size.Width, offset);
         int y = GetVerticalPosition(_config.Placement, area, size.Height, offset);
-        this.SetPixelPosition(new PixelPoint(x, y));
+        Position = new PixelPoint(x, y);
     }
 
     // A specific monitor that is no longer connected falls back to the primary monitor.
@@ -381,7 +370,7 @@ public partial class NotificationWindow : Window
         else if (monitor == ToastWindowMonitor.ActiveMonitor)
         {
             System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
-            Screen? cursorScreen = Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y));
+            Screen? cursorScreen = Screens.ScreenFromPoint(new PixelPoint(cursor.X, cursor.Y));
             if (cursorScreen != null)
             {
                 return cursorScreen;
@@ -463,8 +452,8 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        PixelPoint topLeft = NotificationCard.PointToPixel(default);
-        PixelPoint bottomRight = NotificationCard.PointToPixel(
+        PixelPoint topLeft = NotificationCard.PointToScreen(default);
+        PixelPoint bottomRight = NotificationCard.PointToScreen(
             new Point(NotificationCard.Bounds.Width, NotificationCard.Bounds.Height));
         System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
         bool isInside = cursor.X >= topLeft.X && cursor.X < bottomRight.X &&
@@ -505,16 +494,14 @@ public partial class NotificationWindow : Window
     private void OnCardPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         PointerPoint point = e.GetCurrentPoint(NotificationCard);
-        _isCardPressed = true;
-        _fileDragStarted = false;
         _dragStart = point.Position;
-        _isDragCandidate = point.Properties.IsLeftButtonPressed;
-        _dragEvent = _isDragCandidate ? e : null;
+        _gesture = point.Properties.IsLeftButtonPressed ? CardGesture.DragCandidate : CardGesture.Pressed;
+        _dragEvent = _gesture == CardGesture.DragCandidate ? e : null;
     }
 
     private async void OnCardPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_isDragCandidate || _dragEvent == null || _config == null ||
+        if (_gesture != CardGesture.DragCandidate || _dragEvent == null || _config == null ||
             string.IsNullOrEmpty(_config.FilePath) || !File.Exists(_config.FilePath))
         {
             return;
@@ -526,8 +513,7 @@ public partial class NotificationWindow : Window
             return;
         }
 
-        _isDragCandidate = false;
-        _fileDragStarted = true;
+        _gesture = CardGesture.Dragging;
         PointerPressedEventArgs dragEvent = _dragEvent;
         _isFileDragActive = true;
         _fadeTimer.Stop();
@@ -562,11 +548,11 @@ public partial class NotificationWindow : Window
 
     private void OnCardPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        bool wasCardPressed = _isCardPressed;
-        bool wasDragging = _fileDragStarted;
+        CardGesture gesture = _gesture;
         ResetPointerInteraction();
 
-        if (!wasCardPressed || wasDragging || _config == null)
+        // Only a press that did not turn into a drag is a click.
+        if (gesture is CardGesture.None or CardGesture.Dragging || _config == null)
         {
             return;
         }
@@ -612,11 +598,21 @@ public partial class NotificationWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>What the pointer is doing on the card, from press to release.</summary>
+    private enum CardGesture
+    {
+        None,
+        /// <summary>Pressed with a button that cannot drag; releasing it is a click.</summary>
+        Pressed,
+        /// <summary>Pressed with the left button: a click when released, a file drag once it moves far enough.</summary>
+        DragCandidate,
+        /// <summary>The file is being dragged; releasing is not a click.</summary>
+        Dragging
+    }
+
     private void ResetPointerInteraction()
     {
-        _isCardPressed = false;
-        _isDragCandidate = false;
-        _fileDragStarted = false;
+        _gesture = CardGesture.None;
         _dragEvent = null;
     }
 

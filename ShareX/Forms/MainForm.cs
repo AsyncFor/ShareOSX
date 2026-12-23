@@ -25,42 +25,44 @@
 
 #nullable enable
 
+using Avalonia.Threading;
 using ShareX.HelpersLib;
+using ShareX.Platform;
 using System;
+using System.Runtime.ExceptionServices;
 using System.IO;
 using System.Threading.Tasks;
 
 namespace ShareX;
 
 /// <summary>
-/// Coordinates the platform hotkey host and tray icon.
+/// Coordinates the application host and desktop notification-area icon.
 /// Avalonia owns the application lifetime and all visible windows.
 /// </summary>
 internal sealed class MainForm
 {
     private readonly IHotkeyHost _hotkeyHost;
+    private readonly IApplicationSessionService _session;
     internal bool IsDisposed => _hotkeyHost.IsDisposed;
     internal ITrayIconService TrayIconService { get; }
 
     public MainForm()
     {
-#if WINDOWS
-        _hotkeyHost = new WindowsHotkeyHost();
-        _hotkeyHost.NativeMessageReceived += OnNativeMessage;
-#else
-        _hotkeyHost = new MacOSHotkeyHost();
-#endif
+        _hotkeyHost = PlatformBootstrap.CreateApplicationHost();
         _hotkeyHost.Closed += OnHostClosed;
+        _session = PlatformServices.Current.Session;
+        _session.RestartRequested += OnRestartRequested;
+        _session.SessionEnding += OnSessionEnding;
 
         ApplyIconSetting();
-        TrayIconService = new DesktopTrayIconService(_hotkeyHost, ShareXResources.IconBytes, ApplicationInfo.TitleShort, ApplicationState.Settings.ShowTray);
+        TrayIconService = new DesktopTrayIconService(ShareXResources.IconBytes, ApplicationInfo.TitleShort, ApplicationState.Settings.ShowTray);
+        TrayIconService.CloseRequested += ExitApplication;
     }
 
-    internal void Initialize() => _hotkeyHost.Initialize();
-
-    internal void ApplyHotkeySettings()
+    internal void Initialize()
     {
-        _hotkeyHost.HotkeyRepeatLimit = ApplicationState.Settings.HotkeyRepeatLimit;
+        _hotkeyHost.Initialize();
+        _session.Initialize(exception => Dispatcher.UIThread.Post(ExceptionDispatchInfo.Capture(exception).Throw));
     }
 
     internal void UpdateTrayIcon()
@@ -84,7 +86,7 @@ internal sealed class MainForm
 
         if (hotkeyManager == null)
         {
-            hotkeyManager = new HotkeyManager(_hotkeyHost);
+            hotkeyManager = new HotkeyManager();
             hotkeyManager.HotkeyTrigger += HandleHotkeys;
             ApplicationState.HotkeyManager = hotkeyManager;
         }
@@ -101,36 +103,24 @@ internal sealed class MainForm
 
     internal void ExitApplication() => _hotkeyHost.Close();
 
-#if WINDOWS
-    private void OnNativeMessage(object? sender, NativeWindowMessageEventArgs m)
+    private void OnRestartRequested(object? sender, EventArgs e)
     {
-        if (m.Message == (int)WindowsMessages.QUERYENDSESSION)
+        if (_session.RestartSupport.IsSupported)
         {
-            EndSessionReasons reason = (EndSessionReasons)m.LParam.ToInt64();
-            if (reason.HasFlag(EndSessionReasons.ENDSESSION_CLOSEAPP))
-            {
-                NativeMethods.RegisterApplicationRestart("-silent", 0);
-            }
-
-            m.Result = new IntPtr(1);
-            m.Handled = true;
-        }
-        else if (m.Message == (int)WindowsMessages.ENDSESSION)
-        {
-            if (m.WParam != IntPtr.Zero)
-            {
-                ApplicationLifecycle.CloseSequence();
-            }
-
-            m.Result = IntPtr.Zero;
-            m.Handled = true;
+            _session.RegisterRestart("-silent");
         }
     }
-#endif
+
+    private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => ApplicationLifecycle.CloseSequence();
 
     private void OnHostClosed(object? sender, EventArgs e)
     {
+        ApplicationState.HotkeyManager?.UnregisterAllHotkeys(false);
+        TrayIconService.CloseRequested -= ExitApplication;
         TrayIconService.Dispose();
+        _session.RestartRequested -= OnRestartRequested;
+        _session.SessionEnding -= OnSessionEnding;
+        _session.Dispose();
         ApplicationLifecycle.OnHotkeyHostClosed();
     }
 }

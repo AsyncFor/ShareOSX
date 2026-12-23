@@ -38,6 +38,9 @@ namespace ShareX.HelpersLib
         public bool IncludePreRelease { get; set; }
         public bool IsPreRelease { get; protected set; }
 
+        // The end of the release file name of this system's package, when it is not Windows' setup or portable zip. Opened in the browser.
+        public string PackageSuffix { get; set; }
+
         private const string APIURL = "https://api.github.com";
 
         private string ReleasesURL => $"{APIURL}/repos/{Owner}/{Repo}/releases";
@@ -49,32 +52,6 @@ namespace ShareX.HelpersLib
             Repo = repo;
         }
 
-#if MACOS
-        private static bool unsupportedLogged;
-
-        // Upstream releases only contain Windows builds, so there is never an asset which can be offered.
-        public override Task CheckUpdateAsync()
-        {
-            LogUnsupported();
-            Status = UpdateStatus.UpToDate;
-            return Task.CompletedTask;
-        }
-
-        public virtual Task<string> GetLatestDownloadURL(bool isBrowserDownloadURL)
-        {
-            LogUnsupported();
-            return Task.FromResult<string>(null);
-        }
-
-        private static void LogUnsupported()
-        {
-            if (!unsupportedLogged)
-            {
-                unsupportedLogged = true;
-                DebugHelper.WriteLine("Updates are not available on macOS: releases only contain Windows builds.");
-            }
-        }
-#else
         public override async Task CheckUpdateAsync()
         {
             try
@@ -90,8 +67,11 @@ namespace ShareX.HelpersLib
             catch (Exception e)
             {
                 DebugHelper.WriteException(e, "GitHub update check failed.");
+                Status = UpdateStatus.UpdateCheckFailed;
+                return;
             }
 
+            DebugHelper.WriteLine("GitHub update check failed: the latest release has no version tag or no file for this system.");
             Status = UpdateStatus.UpdateCheckFailed;
         }
 
@@ -113,7 +93,6 @@ namespace ShareX.HelpersLib
 
             return null;
         }
-#endif
 
         protected async Task<List<GitHubRelease>> GetReleases()
         {
@@ -177,7 +156,21 @@ namespace ShareX.HelpersLib
 
                 GitHubAsset asset = null;
 
-                if (isPortable)
+                if (!string.IsNullOrEmpty(PackageSuffix))
+                {
+                    asset = FindAsset(release, PackageSuffix);
+
+                    if (asset == null && !string.IsNullOrEmpty(release.html_url))
+                    {
+                        // No package for this system in the release: still compare versions and link to the release page.
+                        DebugHelper.WriteLine($"Release {release.tag_name} has no file ending with {PackageSuffix}; linking to its page.");
+                        FileName = null;
+                        DownloadURL = release.html_url;
+                        IsPreRelease = release.prerelease;
+                        return true;
+                    }
+                }
+                else if (isPortable)
                 {
                     if (RuntimeInformation.OSArchitecture == Architecture.Arm64)
                     {

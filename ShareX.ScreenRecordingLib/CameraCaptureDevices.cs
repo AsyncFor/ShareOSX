@@ -56,3 +56,7 @@ public static unsafe class CameraCaptureDevices
         }
     }
 }
+
+
+/// <summary>The camera's negotiated mode; actual delivery depends on the device.</summary>
+public sealed record CameraCaptureInfo(string Name, int Width, int Height, double FramesPerSecond, string PixelFormat);

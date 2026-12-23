@@ -134,38 +134,27 @@ ShareX is available from the official website, GitHub releases, Microsoft Store 
 
 For the safest download options, use the official links below.
 
-## macOS
+## Windows, Linux and macOS (cross-platform branch)
 
-ShareX can be built for macOS from source.
+The `cross-platform` branch makes ShareX run on Windows, Linux and macOS from one code base: .NET 11 and Avalonia, with each operating system behind a platform layer (`ShareX.Platform.Windows`, `.Linux`, `.MacOS`). Architecture, building and per-desktop notes are in [docs/cross-platform.md](docs/cross-platform.md); detailed progress is in [docs/cross-platform-roadmap.md](docs/cross-platform-roadmap.md).
 
-Requirements:
+Progress as of 4 November 2026:
 
-* macOS 14 or newer
-* [.NET 11 SDK](https://dotnet.microsoft.com/download)
-* Xcode command line tools (`xcode-select --install`)
+| System | Status | Packaging |
+| --- | --- | --- |
+| Windows | Complete; behaves as ShareX v22. | Existing setup, portable, Store and Steam builds. |
+| Linux | Complete for X11, Hyprland, sway, GNOME and KDE (OCR with PaddleOCR, recording with FFmpeg, portals on Wayland). Verified end to end on Hyprland, X11 and KDE. | Self-contained `ShareX-<version>-linux-<arch>.tar.gz` with installer (`Scripts/install-linux.sh`). |
+| macOS 13+ (Apple silicon and Intel) | Feature complete (Vision OCR, Carbon hotkeys, Finder Quick Actions, Keychain, menu bar icon). Two rounds of testing on a real Mac; the round 2 findings are fixed in code and wait for a third round. | `ShareX.app` as `.zip` and `.dmg` (`Scripts/package-macos.sh`); Developer ID signing and notarization when the signing secrets are set. |
 
-The script also runs on Linux, where it needs [rcodesign](https://github.com/indygreg/apple-platform-rs) and uses the native library in the repository. After changing a file in `ShareX.Avalonia/MacOS/Native`, update that library on a Mac with `Scripts/build-macos-native.sh`.
+CI (`.github/workflows/platform.yml`) runs only when started by hand, usually through the `publish-release` skill. It builds and tests on all three systems, packages and launches the Linux and macOS applications, and keeps the packages as run artifacts for 90 days.
 
-Build `artifacts/macos/ShareX.app` with:
+What is left before a cross-platform release:
 
-```sh
-Scripts/build-macos.sh [arm64|x64] [Debug|Release]
-```
-
-The application is signed ad hoc unless `SHAREX_SIGN_IDENTITY` names a code signing identity. macOS forgets granted permissions when an ad hoc signed build changes, so use a stable identity if you rebuild often.
-
-Grant these permissions in System Settings > Privacy & Security when macOS asks for them:
-
-* Screen Recording: screenshots and screen recording
-* Accessibility: features that control other windows or send keyboard and mouse input, such as scrolling capture
-* Microphone and Camera: only when they are used in a screen recording
-
-The following features are not available on macOS:
-
-* Borderless window
-* Always on top for windows of other applications
-* Shell context menu
-* Automatic updates
+1. Keep `develop` merged in. Done on 4 November 2026 for v22.0.0, v22.1.0, the Photo Editor, the native Windows recorder and the video player; their Windows-only parts are behind platform services. Linux plays videos in the video player and trimmer through the distribution's GStreamer; macOS still previews frames with FFmpeg. Linux and macOS record with FFmpeg rather than the native recorder, and have no Photo Editor TIFF yet.
+2. Third round of macOS testing: [docs/20261008-macos-retest-round3-procedure.md](docs/20261008-macos-retest-round3-procedure.md).
+3. Apple Developer ID certificate and notarization key as repository secrets, so CI signs and notarizes `ShareX.app`.
+4. Desktop checks still open on Linux: sway and GNOME end-to-end flows (see the verification list in the roadmap).
+5. Decide the release: when `cross-platform` merges into `develop`, the version number, and attaching the `.dmg` and `.tar.gz` files that the update checker looks for.
 
 ## Links
 * Official website: https://getsharex.com

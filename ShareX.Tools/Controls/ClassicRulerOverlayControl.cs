@@ -356,10 +356,6 @@ public sealed class ClassicRulerOverlayControl : Control, ICustomHitTest
             {
                 DrawingPoint cursor = CaptureHelpers.GetCursorPosition();
                 CaptureHelpers.SetCursorPosition(cursor.X + dx, cursor.Y + dy);
-#if MACOS
-                // Warping the cursor on macOS sends no pointer event.
-                SetPointer(new PixelPoint(cursor.X + dx - _origin.X, cursor.Y + dy - _origin.Y));
-#endif
             }
             else if (modifiers.HasFlag(KeyModifiers.Control))
             {

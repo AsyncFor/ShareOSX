@@ -33,7 +33,6 @@ using Avalonia.Layout;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
-using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Localization;
@@ -79,11 +78,6 @@ public partial class ActionsToolbarWindow : Window
 
         foreach (HotkeyType action in ApplicationState.Settings.ActionsToolbarList)
         {
-            if (!action.IsSupported())
-            {
-                continue;
-            }
-
             if (action == HotkeyType.None)
             {
                 ToolbarItems.Children.Add(new Border
@@ -275,15 +269,15 @@ public partial class ActionsToolbarWindow : Window
         }
 
         DrawingPoint cursor = CaptureHelpers.GetCursorPosition();
-        Screen? screen = Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y)) ?? Screens.Primary;
+        Screen? screen = Screens.ScreenFromPoint(new PixelPoint(cursor.X, cursor.Y)) ?? Screens.Primary;
         if (screen == null)
         {
             return;
         }
 
-        PixelRect area = screen.GetPixelWorkingArea();
-        PixelSize size = PixelSize.FromSize(ClientSize, screen.GetPixelScaling());
-        this.SetPixelPosition(new PixelPoint(area.Right - size.Width, area.Bottom - size.Height));
+        PixelRect area = screen.WorkingArea;
+        PixelSize size = PixelSize.FromSize(ClientSize, screen.Scaling);
+        Position = new PixelPoint(area.Right - size.Width, area.Bottom - size.Height);
     }
 
     private void OnPositionChanged(object? sender, PixelPointEventArgs e)
@@ -307,14 +301,13 @@ public partial class ActionsToolbarWindow : Window
             return;
         }
 
-        PixelRect area = screen.GetPixelWorkingArea();
-        PixelSize size = PixelSize.FromSize(ClientSize, screen.GetPixelScaling());
+        PixelRect area = screen.WorkingArea;
+        PixelSize size = PixelSize.FromSize(ClientSize, screen.Scaling);
         int maxX = Math.Max(area.X, area.Right - size.Width);
         int maxY = Math.Max(area.Y, area.Bottom - size.Height);
-        PixelPoint current = this.GetPixelPosition();
-        PixelPoint adjusted = DesktopCoordinates.FromPixels(new PixelPoint(
-            Math.Clamp(current.X, area.X, maxX),
-            Math.Clamp(current.Y, area.Y, maxY)));
+        PixelPoint adjusted = new(
+            Math.Clamp(Position.X, area.X, maxX),
+            Math.Clamp(Position.Y, area.Y, maxY));
 
         if (adjusted != Position)
         {

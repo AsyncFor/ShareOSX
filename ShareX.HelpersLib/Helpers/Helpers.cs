@@ -23,8 +23,8 @@
 
 #endregion License Information (GPL v3)
 
-using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
+using ShareX.Platform;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -33,7 +33,6 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Media;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Resources;
@@ -310,7 +309,7 @@ namespace ShareX.HelpersLib
 
         public static bool IsWindowsXPOrGreater()
         {
-            return OperatingSystem.IsWindows() && ((OSVersion.Major == 5 && OSVersion.Minor >= 1) || OSVersion.Major > 5);
+            return (OSVersion.Major == 5 && OSVersion.Minor >= 1) || OSVersion.Major > 5;
         }
 
         public static bool IsWindowsVista()
@@ -320,7 +319,7 @@ namespace ShareX.HelpersLib
 
         public static bool IsWindowsVistaOrGreater()
         {
-            return OperatingSystem.IsWindows() && OSVersion.Major >= 6;
+            return OSVersion.Major >= 6;
         }
 
         public static bool IsWindows7()
@@ -330,7 +329,7 @@ namespace ShareX.HelpersLib
 
         public static bool IsWindows7OrGreater()
         {
-            return OperatingSystem.IsWindows() && ((OSVersion.Major == 6 && OSVersion.Minor >= 1) || OSVersion.Major > 6);
+            return (OSVersion.Major == 6 && OSVersion.Minor >= 1) || OSVersion.Major > 6;
         }
 
         public static bool IsWindows8()
@@ -340,18 +339,18 @@ namespace ShareX.HelpersLib
 
         public static bool IsWindows8OrGreater()
         {
-            return OperatingSystem.IsWindows() && ((OSVersion.Major == 6 && OSVersion.Minor >= 2) || OSVersion.Major > 6);
+            return (OSVersion.Major == 6 && OSVersion.Minor >= 2) || OSVersion.Major > 6;
         }
 
         public static bool IsWindows10OrGreater(int build = -1)
         {
-            return OperatingSystem.IsWindows() && OSVersion.Major >= 10 && OSVersion.Build >= build;
+            return OSVersion.Major >= 10 && OSVersion.Build >= build;
         }
 
         public static bool IsWindows11OrGreater(int build = -1)
         {
             build = Math.Max(22000, build);
-            return OperatingSystem.IsWindows() && OSVersion.Major >= 10 && OSVersion.Build >= build;
+            return OSVersion.Major >= 10 && OSVersion.Build >= build;
         }
 
         public static bool IsDefaultInstallDir()
@@ -377,7 +376,7 @@ namespace ShareX.HelpersLib
             return time;
         }
 
-#if MACOS
+        // Sounds play in the background, as they always have; ISoundService.Play returns when the sound has finished.
         public static void PlaySound(Stream stream)
         {
             if (stream != null)
@@ -386,7 +385,7 @@ namespace ShareX.HelpersLib
                 {
                     using (stream)
                     {
-                        PlaySound(stream.GetBytes());
+                        PlatformServices.Current.Sounds.Play(ReadAll(stream));
                     }
                 });
             }
@@ -398,62 +397,16 @@ namespace ShareX.HelpersLib
         {
             if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
             {
-                Task.Run(() => PlaySound(File.ReadAllBytes(filePath)));
+                Task.Run(() => PlatformServices.Current.Sounds.PlayFile(filePath));
             }
         }
 
-        private static void PlaySound(byte[] data)
+        private static byte[] ReadAll(Stream stream)
         {
-            if (!ShareX.AvaloniaUI.MacOS.MacOSNative.PlaySound(data))
-            {
-                DebugHelper.WriteLine("Unable to play the notification sound.");
-            }
+            using MemoryStream memory = new MemoryStream();
+            stream.CopyTo(memory);
+            return memory.ToArray();
         }
-#else
-        public static void PlaySound(Stream stream)
-        {
-            if (stream != null)
-            {
-                Task.Run(() =>
-                {
-                    using (stream)
-                    using (SoundPlayer soundPlayer = new SoundPlayer(stream))
-                    {
-                        soundPlayer.Play();
-                    }
-                });
-            }
-        }
-
-        public static void PlaySoundSync(Stream stream)
-        {
-            if (stream != null)
-            {
-                Task.Run(() =>
-                {
-                    using (stream)
-                    using (SoundPlayer soundPlayer = new SoundPlayer(stream))
-                    {
-                        soundPlayer.PlaySync();
-                    }
-                });
-            }
-        }
-
-        public static void PlaySoundAsync(string filePath)
-        {
-            if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
-            {
-                Task.Run(() =>
-                {
-                    using (SoundPlayer soundPlayer = new SoundPlayer(filePath))
-                    {
-                        soundPlayer.PlaySync();
-                    }
-                });
-            }
-        }
-#endif
 
         public static bool WaitWhile(Func<bool> check, int interval, int timeout = -1)
         {
@@ -596,48 +549,9 @@ namespace ShareX.HelpersLib
             }
         }
 
-        public static bool IsAdministrator()
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return Environment.IsPrivilegedProcess;
-            }
-            try
-            {
-                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
-                {
-                    WindowsPrincipal principal = new WindowsPrincipal(identity);
-                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        public static bool IsAdministrator() => PlatformServices.IsInitialized && PlatformServices.Current.SystemInfo.IsElevated;
 
-        public static bool IsMemberOfAdministratorsGroup()
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return false;
-            }
-            try
-            {
-                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
-                {
-                    WindowsPrincipal principal = new WindowsPrincipal(identity);
-                    SecurityIdentifier sid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                    string sidValue = sid.Value;
-                    return principal.UserClaims.Any(x => x.Value.Contains(sidValue));
-                }
-            }
-            catch
-            {
-            }
-
-            return false;
-        }
+        public static bool IsMemberOfAdministratorsGroup() => PlatformServices.IsInitialized && PlatformServices.Current.SystemInfo.IsAdministratorGroupMember;
 
         public static string RepeatGenerator(int count, Func<string> generator)
         {
@@ -680,11 +594,7 @@ namespace ShareX.HelpersLib
 
         public static string GetOperatingSystemProductName(bool includeBit = false)
         {
-#if WINDOWS
-            string productName = RegistryHelpers.GetValueString(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName", RegistryHive.LocalMachine);
-#else
-            string productName = OperatingSystem.IsMacOS() ? "macOS " + OSVersion : null;
-#endif
+            string productName = PlatformServices.IsInitialized ? PlatformServices.Current.SystemInfo.OperatingSystemName : null;
 
             if (string.IsNullOrEmpty(productName))
             {
@@ -837,27 +747,7 @@ namespace ShareX.HelpersLib
             return result;
         }
 
-        public static bool IsTabletMode()
-        {
-            //int state = NativeMethods.GetSystemMetrics(SystemMetric.SM_CONVERTIBLESLATEMODE);
-            //return state == 0;
-
-            if (!OperatingSystem.IsWindows())
-            {
-                return false;
-            }
-
-            try
-            {
-                int result = (int)Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\ImmersiveShell", "TabletMode", 0);
-                return result > 0;
-            }
-            catch
-            {
-            }
-
-            return false;
-        }
+        public static bool IsTabletMode() => PlatformServices.IsInitialized && PlatformServices.Current.SystemInfo.IsTabletMode;
 
         public static string JSONFormat(string json, Newtonsoft.Json.Formatting formatting)
         {
@@ -885,11 +775,8 @@ namespace ShareX.HelpersLib
         public static byte[] GetProgressIconBytes(int percentage, Color color)
         {
             percentage = percentage.Clamp(0, 100);
-#if WINDOWS
-            Size size = new Size(NativeMethods.GetSystemMetrics(SystemMetric.SM_CXSMICON), NativeMethods.GetSystemMetrics(SystemMetric.SM_CYSMICON));
-#else
-            Size size = new Size(16, 16);
-#endif
+            int iconSize = PlatformServices.IsInitialized ? PlatformServices.Current.Preferences.SmallIconSize : DefaultSystemPreferencesService.DefaultSmallIconSize;
+            Size size = new Size(iconSize, iconSize);
             using SKBitmap bitmap = SkiaImageHelpers.CreateBitmap(size.Width, size.Height);
             using SKCanvas canvas = new(bitmap);
             canvas.Clear(new SKColor(39, 39, 39));
@@ -970,45 +857,36 @@ namespace ShareX.HelpersLib
             return Task.WhenAll(tasks);
         }
 
+        /// <summary>Puts a window's top-left corner at a screen position, correcting a shift the toolkit can introduce (Windows).</summary>
         public static void EnsureWindowPosition(Avalonia.Controls.Window window, int x, int y)
         {
-#if WINDOWS
             IntPtr handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (handle == IntPtr.Zero)
+            if (handle != IntPtr.Zero && PlatformServices.IsInitialized)
+            {
+                PlatformServices.Current.Windows.EnsureWindowPosition(handle, new PlatformPoint(x, y));
+            }
+        }
+
+        /// <summary>Keeps the pointer inside the window while it is active, where the platform allows it (Windows).</summary>
+        public static void LockCursorToWindow(Avalonia.Controls.Window window)
+        {
+            if (!PlatformServices.IsInitialized)
             {
                 return;
             }
 
-            Rectangle bounds = NativeMethods.GetWindowRect(handle);
-            if (bounds.X != x || bounds.Y != y)
-            {
-                // Avalonia's Win32 resizing can shift a window by a monitor's work-area inset.
-                // Move in screen coordinates without reassigning Position and changing its cached DPI scale.
-                NativeMethods.SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0,
-                    SetWindowPosFlags.SWP_NOSIZE | SetWindowPosFlags.SWP_NOZORDER | SetWindowPosFlags.SWP_NOACTIVATE);
-            }
-#endif
-        }
-
-        /// <summary>Windows only; macOS cannot confine the cursor to an area.</summary>
-        public static void LockCursorToWindow(Avalonia.Controls.Window window)
-        {
-#if WINDOWS
+            IWindowService windows = PlatformServices.Current.Windows;
             window.Activated += (sender, e) =>
             {
                 IntPtr handle = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+
                 if (handle != IntPtr.Zero)
                 {
-                    Rectangle bounds = NativeMethods.GetWindowRect(handle);
-                    if (bounds.Width > 0 && bounds.Height > 0)
-                    {
-                        NativeMethods.ClipCursor(new RECT(bounds));
-                    }
+                    windows.ConfineCursor(handle);
                 }
             };
-            window.Deactivated += (sender, e) => NativeMethods.ClipCursor(IntPtr.Zero);
-            window.Closed += (sender, e) => NativeMethods.ClipCursor(IntPtr.Zero);
-#endif
+            window.Deactivated += (sender, e) => windows.ReleaseCursorConfinement();
+            window.Closed += (sender, e) => windows.ReleaseCursorConfinement();
         }
 
         public static bool IsDefaultSettings<T>(IEnumerable<T> current, IEnumerable<T> source, Func<T, T, bool> predicate)
@@ -1020,17 +898,6 @@ namespace ShareX.HelpersLib
 
             return true;
         }
-
-#if WINDOWS
-        public static string GetDesktopWallpaperFilePath()
-        {
-            byte[] transcodedImageCache = (byte[])RegistryHelpers.GetValue(@"Control Panel\Desktop", "TranscodedImageCache");
-            byte[] transcodedImageCacheDest = new byte[transcodedImageCache.Length - 24];
-            Array.Copy(transcodedImageCache, 24, transcodedImageCacheDest, 0, transcodedImageCacheDest.Length);
-            string wallpaperFilePath = Encoding.Unicode.GetString(transcodedImageCacheDest);
-            return wallpaperFilePath.TrimEnd('\0');
-        }
-#endif
 
         public static IEnumerable<int> Range(int from, int to, int increment = 1)
         {

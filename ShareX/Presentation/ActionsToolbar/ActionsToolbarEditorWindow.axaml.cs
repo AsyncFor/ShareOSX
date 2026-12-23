@@ -57,7 +57,7 @@ public partial class ActionsToolbarEditorWindow : Window
         _toolbarChanged = toolbarChanged;
 
         ApplicationState.Settings.ActionsToolbarList ??= [];
-        foreach (HotkeyType action in ApplicationState.Settings.ActionsToolbarList.Where(x => x.IsSupported()))
+        foreach (HotkeyType action in ApplicationState.Settings.ActionsToolbarList)
         {
             _items.Add(new ActionsToolbarItem(action));
         }
@@ -81,7 +81,7 @@ public partial class ActionsToolbarEditorWindow : Window
         List<MenuItem> rootItems = [];
         Dictionary<string, List<MenuItem>> categories = [];
 
-        foreach (HotkeyType action in Helpers.GetEnums<HotkeyType>().Where(x => x.IsSupported()))
+        foreach (HotkeyType action in Helpers.GetEnums<HotkeyType>())
         {
             EnumInfo info = new(action);
             string title = action == HotkeyType.None
@@ -143,7 +143,7 @@ public partial class ActionsToolbarEditorWindow : Window
         }
 
         int index = _items.IndexOf(item);
-        ApplicationState.Settings.ActionsToolbarList.RemoveAt(ToModelIndex(index));
+        ApplicationState.Settings.ActionsToolbarList.RemoveAt(index);
         _items.RemoveAt(index);
         ActionList.SelectedItem = _items.Count == 0 ? null : _items[Math.Min(index, _items.Count - 1)];
         NotifyChanged();
@@ -167,21 +167,13 @@ public partial class ActionsToolbarEditorWindow : Window
             return;
         }
 
-        int oldModelIndex = ToModelIndex(oldIndex);
-        int newModelIndex = ToModelIndex(newIndex);
         _items.Move(oldIndex, newIndex);
-        HotkeyType model = ApplicationState.Settings.ActionsToolbarList[oldModelIndex];
-        ApplicationState.Settings.ActionsToolbarList.RemoveAt(oldModelIndex);
-        ApplicationState.Settings.ActionsToolbarList.Insert(newModelIndex, model);
+        HotkeyType model = ApplicationState.Settings.ActionsToolbarList[oldIndex];
+        ApplicationState.Settings.ActionsToolbarList.RemoveAt(oldIndex);
+        ApplicationState.Settings.ActionsToolbarList.Insert(newIndex, model);
         ActionList.SelectedItem = item;
         NotifyChanged();
     }
-
-    // Saved actions that are unsupported here stay in the settings but not in the list, so the positions can differ.
-    private static int ToModelIndex(int itemIndex) => ApplicationState.Settings.ActionsToolbarList
-        .Select((action, index) => (Action: action, Index: index))
-        .Where(x => x.Action.IsSupported())
-        .ElementAt(itemIndex).Index;
 
     private void NotifyChanged()
     {

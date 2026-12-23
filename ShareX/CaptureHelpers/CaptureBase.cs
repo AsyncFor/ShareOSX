@@ -24,9 +24,14 @@
 #endregion License Information (GPL v3)
 
 using ShareX.HelpersLib;
+using ShareX.Localization;
+using ShareX.Platform;
 using System;
 using System.Drawing;
 using System.Threading.Tasks;
+using MessageBox = ShareX.AvaloniaUI.MessageBox;
+using MessageBoxButtons = ShareX.AvaloniaUI.MessageBoxButtons;
+using MessageBoxIcon = ShareX.AvaloniaUI.MessageBoxIcon;
 
 namespace ShareX
 {
@@ -47,22 +52,16 @@ namespace ShareX
             _ = CaptureAsync(taskSettings, autoHideForm);
         }
 
-        protected abstract TaskMetadata Execute(TaskSettings taskSettings);
-
-        protected virtual Task<TaskMetadata> ExecuteAsync(TaskSettings taskSettings)
-        {
-            return Task.FromResult(Execute(taskSettings));
-        }
+        /// <summary>
+        /// Takes the capture. Awaited on the UI thread: a portal screenshot (GNOME, KDE) answers over D-Bus while the dialog or the
+        /// tray keeps running, so blocking the UI thread here deadlocks (R46).
+        /// </summary>
+        protected abstract Task<TaskMetadata> ExecuteAsync(TaskSettings taskSettings);
 
         private async Task CaptureAsync(TaskSettings taskSettings, bool autoHideForm)
         {
             try
             {
-#if MACOS
-                // Before the delay and before any window is hidden.
-                if (!ScreenCapturePermission.Check()) return;
-
-#endif
                 if (taskSettings.CaptureSettings.ScreenshotDelay > 0)
                 {
                     int delay = (int)(taskSettings.CaptureSettings.ScreenshotDelay * 1000);
@@ -86,9 +85,7 @@ namespace ShareX
         private async Task CaptureInternalAsync(TaskSettings taskSettings, bool autoHideForm)
         {
             bool wait = false;
-#if WINDOWS
             bool showDesktopIcons = false;
-#endif
             bool showMainForm = false;
 
             if (taskSettings.GeneralSettings.ToastWindowAutoHide)
@@ -96,14 +93,16 @@ namespace ShareX
                 await NotificationWindow.CloseActiveWindowAsync();
             }
 
-#if WINDOWS
-            if (taskSettings.CaptureSettings.CaptureAutoHideDesktopIcons && !CaptureHelpers.IsActiveWindowFullscreen() && DesktopIconManager.AreDesktopIconsVisible())
+            IShellService shell = PlatformServices.Current.Shell;
+
+            // A setting saved on Windows is kept but ignored where the desktop cannot hide its icons.
+            if (taskSettings.CaptureSettings.CaptureAutoHideDesktopIcons && shell.DesktopIconsSupport.IsSupported &&
+                !CaptureHelpers.IsActiveWindowFullscreen() && shell.AreDesktopIconsVisible() == true)
             {
-                DesktopIconManager.SetDesktopIconsVisibility(false);
+                shell.SetDesktopIconsVisible(false);
                 showDesktopIcons = true;
                 wait = true;
             }
-#endif
 
             if (autoHideForm && AllowAutoHideForm)
             {
@@ -124,18 +123,23 @@ namespace ShareX
                 AllowAnnotation = true;
                 metadata = await ExecuteAsync(taskSettings);
             }
+            catch (OperationCanceledException ex)
+            {
+                // The user cancelled, for example in the desktop's own screenshot dialog.
+                DebugHelper.WriteException(ex);
+            }
             catch (Exception ex)
             {
                 DebugHelper.WriteException(ex);
+                // Say why nothing happened: the desktop refused the screenshot, or its screenshot service did not answer.
+                MessageBox.Show(ex.Message, "ShareX - " + Strings.ScreenCaptureFailed, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
-#if WINDOWS
                 if (showDesktopIcons)
                 {
-                    DesktopIconManager.SetDesktopIconsVisibility(true);
+                    shell.SetDesktopIconsVisible(true);
                 }
-#endif
 
                 if (showMainForm)
                 {
@@ -175,24 +179,19 @@ namespace ShareX
 
         protected TaskMetadata CreateMetadata(Rectangle insideRect)
         {
-#if WINDOWS
             return CreateMetadata(insideRect, "explorer");
-#else
-            return CreateMetadata(insideRect, "Finder");
-#endif
         }
 
         protected TaskMetadata CreateMetadata(Rectangle insideRect, string ignoreProcess)
         {
             TaskMetadata metadata = new TaskMetadata();
 
-            IntPtr handle = NativeMethods.GetForegroundWindow();
-            WindowInfo windowInfo = new WindowInfo(handle);
+            WindowDetails window = CaptureHelpers.GetActiveWindowDetails();
 
-            if ((ignoreProcess == null || !string.Equals(windowInfo.ProcessName, ignoreProcess, StringComparison.OrdinalIgnoreCase)) &&
-                (insideRect.IsEmpty || windowInfo.Rectangle.Contains(insideRect)))
+            if (window != null && (ignoreProcess == null || !string.Equals(window.ProcessName, ignoreProcess, StringComparison.OrdinalIgnoreCase)) &&
+                (insideRect.IsEmpty || new Rectangle(window.Bounds.X, window.Bounds.Y, window.Bounds.Width, window.Bounds.Height).Contains(insideRect)))
             {
-                metadata.UpdateInfo(windowInfo);
+                metadata.UpdateInfo(window);
             }
 
             return metadata;

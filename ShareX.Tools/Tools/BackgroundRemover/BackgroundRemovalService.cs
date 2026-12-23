@@ -25,11 +25,9 @@
 
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using ShareX.Platform;
 using SkiaSharp;
 using System.Diagnostics;
-#if WINDOWS
-using Vortice.DXGI;
-#endif
 
 namespace ShareX.Tools;
 
@@ -79,20 +77,17 @@ public sealed class BackgroundRemovalService : IDisposable
 {
     private static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
     private static readonly float[] StandardDeviation = [0.229f, 0.224f, 0.225f];
-#if WINDOWS
-    private static readonly Lazy<DirectMLAdapter> PreferredDirectMLAdapter = new(FindPreferredDirectMLAdapter);
-
-    public static IReadOnlyList<BackgroundRemovalDevice> SupportedDevices { get; } = Enum.GetValues<BackgroundRemovalDevice>();
-#else
-    // macOS runs the models on the CPU only, so there is no GPU to choose.
-    public static IReadOnlyList<BackgroundRemovalDevice> SupportedDevices { get; } = [BackgroundRemovalDevice.Auto, BackgroundRemovalDevice.CPU];
-#endif
-
+    private static readonly Lazy<GpuAdapter?> PreferredDirectMLAdapter = new(() => PlatformServices.Current.SystemInfo.GetPreferredGpu());
     private readonly Lock _sessionLock = new();
     private SessionCacheKey? _sessionKey;
     private InferenceSession? _session;
     private string? _executionDevice;
     private bool _isDisposed;
+
+    public static FeatureSupport GetDeviceSupport(BackgroundRemovalDevice device) =>
+        device == BackgroundRemovalDevice.GPU && PreferredDirectMLAdapter.Value == null
+            ? FeatureSupport.NotSupported(Localization.Strings.BackgroundRemovalService_GPU_unavailable)
+            : FeatureSupport.Supported;
 
     public BackgroundRemovalResult RemoveBackground(SKBitmap source, BackgroundRemovalModel model, BackgroundRemovalDevice device)
     {
@@ -142,7 +137,6 @@ public sealed class BackgroundRemovalService : IDisposable
         return new SessionLookupResult(_session, false, _executionDevice);
     }
 
-#if WINDOWS
     private static SessionCreationResult CreateSession(string modelPath, BackgroundRemovalDevice device)
     {
         if (device == BackgroundRemovalDevice.CPU)
@@ -167,7 +161,8 @@ public sealed class BackgroundRemovalService : IDisposable
 
     private static SessionCreationResult CreateDirectMLSession(string modelPath)
     {
-        DirectMLAdapter adapter = PreferredDirectMLAdapter.Value;
+        // DirectML is the only GPU provider ShareX ships; elsewhere the GPU option is not available and automatic mode uses the CPU.
+        GpuAdapter adapter = PreferredDirectMLAdapter.Value ?? throw new NotSupportedException("GPU background removal needs DirectML on Windows.");
         using SessionOptions sessionOptions = new()
         {
             EnableMemoryPattern = false,
@@ -175,20 +170,9 @@ public sealed class BackgroundRemovalService : IDisposable
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
 
-        sessionOptions.AppendExecutionProvider_DML(adapter.DeviceId);
+        sessionOptions.AppendExecutionProvider_DML(adapter.Index);
         return new SessionCreationResult(new InferenceSession(modelPath, sessionOptions), adapter.Name);
     }
-#else
-    private static SessionCreationResult CreateSession(string modelPath, BackgroundRemovalDevice device)
-    {
-        if (device == BackgroundRemovalDevice.GPU)
-        {
-            throw new PlatformNotSupportedException("Background removal on the GPU is not supported on macOS.");
-        }
-
-        return new SessionCreationResult(new InferenceSession(modelPath), "CPU");
-    }
-#endif
 
     private static BackgroundRemovalResult RunModel(SKBitmap source, SessionLookupResult sessionResult, long sessionSetupMilliseconds)
     {
@@ -234,48 +218,6 @@ public sealed class BackgroundRemovalService : IDisposable
             phaseStopwatch.ElapsedMilliseconds);
     }
 
-#if WINDOWS
-    private static DirectMLAdapter FindPreferredDirectMLAdapter()
-    {
-        try
-        {
-            using IDXGIFactory1 factory = Vortice.DXGI.DXGI.CreateDXGIFactory1<IDXGIFactory1>();
-            DirectMLAdapter? preferredAdapter = null;
-            ulong largestDedicatedMemory = 0;
-
-            for (uint index = 0; ; index++)
-            {
-                if (factory.EnumAdapters1(index, out IDXGIAdapter1 adapter).Failure)
-                {
-                    break;
-                }
-
-                using (adapter)
-                {
-                    AdapterDescription1 description = adapter.Description1;
-                    if ((description.Flags & AdapterFlags.Software) != 0)
-                    {
-                        continue;
-                    }
-
-                    ulong dedicatedMemory = description.DedicatedVideoMemory;
-                    if (preferredAdapter == null || dedicatedMemory > largestDedicatedMemory)
-                    {
-                        preferredAdapter = new DirectMLAdapter((int)index, description.Description);
-                        largestDedicatedMemory = dedicatedMemory;
-                    }
-                }
-            }
-
-            return preferredAdapter ?? new DirectMLAdapter(0, "GPU 0");
-        }
-        catch
-        {
-            return new DirectMLAdapter(0, "GPU 0");
-        }
-    }
-#endif
-
     public void Dispose()
     {
         lock (_sessionLock)
@@ -296,10 +238,6 @@ public sealed class BackgroundRemovalService : IDisposable
     private readonly record struct SessionLookupResult(InferenceSession Session, bool IsCached, string ExecutionDevice);
 
     private readonly record struct SessionCreationResult(InferenceSession Session, string ExecutionDevice);
-
-#if WINDOWS
-    private readonly record struct DirectMLAdapter(int DeviceId, string Name);
-#endif
 
     private readonly record struct SessionCacheKey(
         string ModelPath,

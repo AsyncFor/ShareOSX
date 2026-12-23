@@ -24,6 +24,7 @@
 #endregion License Information (GPL v3)
 
 using ShareX.HelpersLib;
+using ShareX.Platform;
 using System;
 
 namespace ShareX.ScreenCaptureLib
@@ -33,46 +34,9 @@ namespace ShareX.ScreenCaptureLib
         // General
         public bool OverrideCLIPath { get; set; } = false;
         public string CLIPath { get; set; } = "";
-#if MACOS
-        private string videoSource = FFmpegCaptureDevice.AVFoundation.Value;
-        private string audioSource = FFmpegCaptureDevice.None.Value;
-        private FFmpegVideoCodec videoCodec = FFmpegVideoCodec.libx264;
-
-        // The setters translate Windows values from imported settings.
-        public string VideoSource
-        {
-            get => videoSource;
-            set => videoSource = IsWindowsVideoSource(value) ? FFmpegCaptureDevice.AVFoundation.Value : value;
-        }
-
-        public string AudioSource
-        {
-            get => audioSource;
-            set => audioSource = FFmpegCaptureDevice.VirtualAudioCapturer.Value.Equals(value, StringComparison.OrdinalIgnoreCase) ?
-                FFmpegCaptureDevice.None.Value : value;
-        }
-
-        public FFmpegVideoCodec VideoCodec
-        {
-            get => videoCodec;
-            set => videoCodec = value switch
-            {
-                FFmpegVideoCodec.h264_nvenc or FFmpegVideoCodec.h264_amf or FFmpegVideoCodec.h264_qsv => FFmpegVideoCodec.h264_videotoolbox,
-                FFmpegVideoCodec.hevc_nvenc or FFmpegVideoCodec.hevc_amf or FFmpegVideoCodec.hevc_qsv => FFmpegVideoCodec.hevc_videotoolbox,
-                _ => value
-            };
-        }
-
-        private static bool IsWindowsVideoSource(string source) =>
-            FFmpegCaptureDevice.GDIGrab.Value.Equals(source, StringComparison.OrdinalIgnoreCase) ||
-            FFmpegCaptureDevice.DDAGrab.Value.Equals(source, StringComparison.OrdinalIgnoreCase) ||
-            FFmpegCaptureDevice.ScreenCaptureRecorder.Value.Equals(source, StringComparison.OrdinalIgnoreCase) ||
-            "GDI grab".Equals(source, StringComparison.OrdinalIgnoreCase);
-#else
         public string VideoSource { get; set; } = FFmpegCaptureDevice.GDIGrab.Value;
         public string AudioSource { get; set; } = FFmpegCaptureDevice.None.Value;
         public FFmpegVideoCodec VideoCodec { get; set; } = FFmpegVideoCodec.libx264;
-#endif
         public FFmpegAudioCodec AudioCodec { get; set; } = FFmpegAudioCodec.libvoaacenc;
         public string UserArgs { get; set; } = "";
         public bool UseCustomCommands { get; set; } = false;
@@ -96,7 +60,6 @@ namespace ShareX.ScreenCaptureLib
         public int AMF_Bitrate { get; set; } = 3000; // kbps
         public FFmpegQSVPreset QSV_Preset { get; set; } = FFmpegQSVPreset.fast;
         public int QSV_Bitrate { get; set; } = 3000; // kbps
-        public int VideoToolbox_Bitrate { get; set; } = 3000; // kbps
 
         // Audio
         public int AAC_Bitrate { get; set; } = 128; // kbps
@@ -113,7 +76,10 @@ namespace ShareX.ScreenCaptureLib
                     return FileHelpers.GetAbsolutePath(CLIPath);
                 }
 
-                return FFmpegCLIManager.FindInstalled() ?? FileHelpers.GetAbsolutePath(FFmpegCLIManager.ExecutableName);
+                // ffmpeg.exe next to ShareX on Windows; on Linux and macOS also the system's ffmpeg.
+                return PlatformServices.IsInitialized
+                    ? PlatformServices.Current.ScreenRecording.GetDefaultFFmpegPath(AppDomain.CurrentDomain.BaseDirectory)
+                    : FileHelpers.GetAbsolutePath("ffmpeg.exe");
             }
         }
 
@@ -133,8 +99,6 @@ namespace ShareX.ScreenCaptureLib
                         case FFmpegVideoCodec.hevc_amf:
                         case FFmpegVideoCodec.h264_qsv:
                         case FFmpegVideoCodec.hevc_qsv:
-                        case FFmpegVideoCodec.h264_videotoolbox:
-                        case FFmpegVideoCodec.hevc_videotoolbox:
                             return "mp4";
                         case FFmpegVideoCodec.libvpx:
                         case FFmpegVideoCodec.libvpx_vp9:

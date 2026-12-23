@@ -37,13 +37,13 @@ public partial class VideoTrimmerWindow : Window
 {
     private readonly VideoTrimmerViewModel _viewModel;
 
-    public VideoTrimmerWindow() : this(ShareX.HelpersLib.FFmpegCLIManager.ExecutableName) { }
+    public VideoTrimmerWindow() : this("ffmpeg.exe") { }
 
     public VideoTrimmerWindow(string ffmpegPath, string? inputFilePath = null, Action? playNotificationSound = null,
         Func<string?>? resolveFFmpegPath = null)
     {
         AvaloniaXamlLoader.Load(this);
-        _viewModel = new(ffmpegPath, this.FindControl<NativeMediaPlayer>("Player")!, playNotificationSound, resolveFFmpegPath);
+        _viewModel = new(ffmpegPath, this.FindControl<VideoView>("Player")!, playNotificationSound, resolveFFmpegPath);
         DataContext = _viewModel;
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         _viewModel.SelectInputRequested = SelectInputAsync;
@@ -63,6 +63,7 @@ public partial class VideoTrimmerWindow : Window
 
     private async Task<string?> SelectInputAsync()
     {
+        if (!_viewModel.CanBrowse) return null;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Strings.VideoTrimmer_Open,
@@ -81,12 +82,15 @@ public partial class VideoTrimmerWindow : Window
 
     private async Task<string?> SelectOutputAsync(string suggestedName)
     {
+        if (!_viewModel.CanSelect) return null;
         string extension = Path.GetExtension(suggestedName);
+        IStorageFolder? suggestedFolder = await StorageProvider.TryGetFolderFromPathAsync(Path.GetDirectoryName(_viewModel.InputFilePath)!);
+        if (!_viewModel.CanSelect) return null;
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = Strings.VideoTrimmer_Export,
             SuggestedFileName = suggestedName,
-            SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(Path.GetDirectoryName(_viewModel.InputFilePath)!),
+            SuggestedStartLocation = suggestedFolder,
             DefaultExtension = extension.TrimStart('.'),
             ShowOverwritePrompt = true,
             FileTypeChoices = [new FilePickerFileType(Strings.VideoTrimmer_VideoFiles) { Patterns = ["*" + extension] }]

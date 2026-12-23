@@ -1,4 +1,4 @@
-﻿#region License Information (GPL v3)
+#region License Information (GPL v3)
 
 /*
     ShareX - A program that allows you to take screenshots and share any file type
@@ -31,6 +31,7 @@ namespace ShareX.ScreenCaptureLib
     {
         [Description("FFmpeg")]
         FFmpeg,
+        /// <summary>Recorded with FFmpeg and encoded as an animated GIF.</summary>
         [Description("Animated GIF")]
         GIF
     }
@@ -64,12 +65,7 @@ namespace ShareX.ScreenCaptureLib
         [Description("WebP")]
         libwebp,
         [Description("APNG")]
-        apng,
-        // macOS only. Appended so the values of the other codecs stay the same.
-        [Description("H.264 / VideoToolbox")]
-        h264_videotoolbox,
-        [Description("HEVC / VideoToolbox")]
-        hevc_videotoolbox
+        apng
     }
 
     public enum FFmpegAudioCodec

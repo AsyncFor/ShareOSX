@@ -24,10 +24,11 @@
 #endregion License Information (GPL v3)
 
 using ShareX.HelpersLib;
+using ShareX.Platform;
+using ShareX.Platform.Linux;
+using ShareX.Platform.MacOS;
+using ShareX.Platform.Windows;
 using System;
-#if !WINDOWS
-using System.Diagnostics;
-#endif
 using System.IO;
 using System.Text;
 using MessageBox = ShareX.AvaloniaUI.MessageBox;
@@ -45,6 +46,7 @@ namespace ShareX.NativeMessagingHost
             {
                 try
                 {
+                    PlatformServices.Initialize(CreateForCurrentOS());
                     HelpersLib.NativeMessagingHost host = new HelpersLib.NativeMessagingHost();
                     string input = host.Read();
 
@@ -52,20 +54,33 @@ namespace ShareX.NativeMessagingHost
                     {
                         host.Write(input);
 
-                        string tempFilePath = FileHelpers.GetTempFilePath("json");
-                        File.WriteAllText(tempFilePath, input, Encoding.UTF8);
-#if WINDOWS
-                        string filePath = FileHelpers.GetAbsolutePath("ShareX.exe");
-                        string argument = $"-NativeMessagingInput \"{tempFilePath}\"";
-                        NativeMethods.CreateProcess(filePath, argument, CreateProcessFlags.CREATE_BREAKAWAY_FROM_JOB);
-#else
-                        StartShareX(tempFilePath);
-#endif
+                        IApplicationLaunchService launch = PlatformServices.Current.ApplicationLaunch;
+                        if (!launch.Support.IsSupported)
+                        {
+                            throw new PlatformNotSupportedException(launch.Support.Reason);
+                        }
+
+                        string filePath = launch.GetExecutablePath(AppContext.BaseDirectory, "ShareX");
+                        string tempFilePath = Path.Combine(Path.GetTempPath(), "ShareX-native-" + Guid.NewGuid().ToString("N") + ".json");
+                        try
+                        {
+                            File.WriteAllText(tempFilePath, input, Encoding.UTF8);
+                            launch.LaunchDetached(filePath, ["-NativeMessagingInput", tempFilePath]);
+                        }
+                        catch
+                        {
+                            File.Delete(tempFilePath);
+                            throw;
+                        }
                     }
                 }
                 catch (Exception e)
                 {
                     e.ShowError();
+                }
+                finally
+                {
+                    PlatformServices.Shutdown();
                 }
             }
             else
@@ -75,21 +90,13 @@ namespace ShareX.NativeMessagingHost
             }
         }
 
-#if !WINDOWS
-        private static void StartShareX(string inputFilePath)
+        // The only OS branch: select the implementation at process startup.
+        private static IPlatformServices CreateForCurrentOS()
         {
-            // Standard output carries the browser protocol, so ShareX must not inherit it or the other streams.
-            ProcessStartInfo startInfo = new ProcessStartInfo(FileHelpers.GetAbsolutePath("ShareX"))
-            {
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            startInfo.ArgumentList.Add("-NativeMessagingInput");
-            startInfo.ArgumentList.Add(inputFilePath);
-
-            using Process process = Process.Start(startInfo);
+            if (OperatingSystem.IsWindows()) return new WindowsPlatformServices();
+            if (OperatingSystem.IsLinux()) return new LinuxPlatformServices();
+            if (OperatingSystem.IsMacOS()) return new MacPlatformServices();
+            throw new PlatformNotSupportedException("The native messaging host is unavailable on this operating system.");
         }
-#endif
     }
 }

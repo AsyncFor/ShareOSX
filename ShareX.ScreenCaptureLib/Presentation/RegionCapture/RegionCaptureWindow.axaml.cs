@@ -35,12 +35,10 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
 using ShareX.AvaloniaUI.Input;
-using ShareX.AvaloniaUI.Integration;
-#if !WINDOWS
-using ShareX.AvaloniaUI.MacOS;
-#endif
 using ShareX.AvaloniaUI.Theming;
+using ShareX.AvaloniaUI.Windows;
 using ShareX.HelpersLib;
+using ShareX.Platform;
 using ShareX.ImageEditor.Core.Annotations;
 using ShareX.ImageEditor.Presentation.Controls;
 using ShareX.ImageEditor.Presentation.ViewModels;
@@ -50,6 +48,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AvaloniaCanvas = Avalonia.Controls.Canvas;
 using DrawingColor = System.Drawing.Color;
@@ -88,16 +87,20 @@ public partial class RegionCaptureWindow : Window
     private Border _selectionInfoPanel = null!;
     private TextBlock _selectionInfoText = null!;
     private WriteableBitmap? _magnifierBitmap;
-    private IReadOnlyList<SimpleWindowInfo> _windows = Array.Empty<SimpleWindowInfo>();
+    private IReadOnlyList<SnapTarget> _windows = Array.Empty<SnapTarget>();
     private readonly Dictionary<SelectionResizeNodeKind, Border> _regionResizeNodes = [];
     // Regions already added in multi region mode. The region being drawn or edited is the overlay selection.
     private readonly List<CaptureRegion> _regions = [];
-    private SimpleWindowInfo? _hoverCandidate;
-    private SimpleWindowInfo? _selectedCandidate;
+    private SnapTarget? _hoverCandidate;
+    private SnapTarget? _selectedCandidate;
     private RegionInteraction _interaction;
     private SelectionResizeNodeKind? _resizeNode;
     private Point _pressPoint;
     private Point _lastPointerPoint;
+    private Point _lastPhysicalPointerPoint;
+    private Vector _keyboardPointerOffset;
+    private bool _usesKeyboardPointer;
+    private static readonly Cursor HiddenCaptureCursor = new(StandardCursorType.None);
     private Point _lastCreationPoint;
     private CaptureRegion _interactionStartRegion;
     // The shape the region tool selects. Ellipse and freehand regions are hidden toolbar items by default.
@@ -119,9 +122,14 @@ public partial class RegionCaptureWindow : Window
     private Point _captureToolbarDragOffset;
     // Until the user interacts with the capture, the toolbar follows the pointer to whichever monitor it is on.
     private bool _captureToolbarFollowsPointer = true;
-    private PixelRect _captureToolbarScreenBounds;
+    // In screen coordinates, like DesktopScreen.
+    private DrawingRectangle _captureToolbarScreenBounds;
     private int _imageWidth;
     private int _imageHeight;
+    // Screenshot pixels per screen coordinate. 1 on Windows and X11; on Hyprland and sway screens are in layout coordinates
+    // while the screenshot has the monitor's pixels, so the overlay works in screenshot pixels and converts at the edges.
+    private double _pixelsPerScreenX = 1;
+    private double _pixelsPerScreenY = 1;
     private bool _regionToolActive = true;
     // Scrolling the magnifier away only hides it for this capture and never changes the saved setting.
     private bool _magnifierHiddenByWheel;
@@ -133,8 +141,12 @@ public partial class RegionCaptureWindow : Window
     private bool _annotationRightButtonPressed;
     private bool _workspaceOwnsScreenshot;
     private bool _closing;
+    private bool _opened;
     private Exception? _startupException;
     private double _appliedPixelScaling;
+    private PlatformOverlayWindowHost? _overlayHost;
+    private bool _usesNativeWaylandLayerShell;
+    private bool _isWaylandBackend;
 
     public RegionCaptureWindow()
     {
@@ -150,17 +162,77 @@ public partial class RegionCaptureWindow : Window
         AddHandler(KeyDownEvent, OnCaptureHostKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
-    public RegionCaptureWindow(AvaloniaRegionCaptureRequest request) : this()
+    public RegionCaptureWindow(AvaloniaRegionCaptureRequest request)
+        : this(request, allowPlatformOverlay: true, customOverlay: null)
     {
-        _request = request ?? throw new ArgumentNullException(nameof(request));
-        _imageWidth = Math.Max(1, request.ScreenBounds.Width);
-        _imageHeight = Math.Max(1, request.ScreenBounds.Height);
-        if (request.RegionCaptureOptions.ActiveMonitorMode)
+    }
+
+    internal RegionCaptureWindow(
+        AvaloniaRegionCaptureRequest request,
+        bool allowPlatformOverlay,
+        IPlatformOverlayWindow? customOverlay = null)
+        : this()
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _request = request;
+        _imageWidth = Math.Max(1, request.Screenshot.Width);
+        _imageHeight = Math.Max(1, request.Screenshot.Height);
+        _pixelsPerScreenX = request.ScreenBounds.Width > 0 ? _imageWidth / (double)request.ScreenBounds.Width : 1;
+        _pixelsPerScreenY = request.ScreenBounds.Height > 0 ? _imageHeight / (double)request.ScreenBounds.Height : 1;
+
+        IPlatformOverlayWindow? overlay = customOverlay;
+        if (overlay == null && allowPlatformOverlay)
+        {
+            _usesNativeWaylandLayerShell = WaylandLayerOverlayHelper.TryConfigure(
+                this,
+                request.ScreenBounds,
+                request.RegionCaptureOptions.ActiveMonitorMode,
+                "sharex-region-capture");
+
+            if (!_usesNativeWaylandLayerShell)
+            {
+                overlay = PlatformOverlayWindowHost.TryCreateOverlay(
+                    new PlatformRectangle(request.ScreenBounds.X, request.ScreenBounds.Y, request.ScreenBounds.Width, request.ScreenBounds.Height),
+                    _imageWidth,
+                    _imageHeight,
+                    transparent: false,
+                    "sharex-region-capture");
+            }
+        }
+
+        _isWaylandBackend = OperatingSystem.IsLinux() && WaylandProperties.IsWaylandBackend(this);
+
+        if (overlay != null)
+        {
+            _overlayHost = new PlatformOverlayWindowHost(this, overlay, _imageWidth, _imageHeight, CancelCapture);
+        }
+        else if (_usesNativeWaylandLayerShell)
+        {
+            ScalingChanged += OnWindowScalingChanged;
+            Resized += OnLayerShellResized;
+        }
+        else if (_isWaylandBackend)
+        {
+            ScalingChanged += OnWindowScalingChanged;
+            Resized += OnLayerShellResized;
+        }
+        else if (request.RegionCaptureOptions.ActiveMonitorMode)
         {
             Helpers.LockCursorToWindow(this);
         }
+
         InitializeCaptureWorkspace();
         Opened += OnOpened;
+    }
+
+    protected override void IsVisibleChanged(AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_overlayHost != null)
+        {
+            return;
+        }
+
+        base.IsVisibleChanged(e);
     }
 
     public Task<AvaloniaRegionCaptureResult?> CaptureAsync()
@@ -168,6 +240,25 @@ public partial class RegionCaptureWindow : Window
         if (_request == null)
         {
             throw new InvalidOperationException("A capture request is required.");
+        }
+
+        if (_overlayHost != null)
+        {
+            ApplyPixelSize();
+
+            try
+            {
+                PrepareWorkspace();
+            }
+            catch (Exception ex)
+            {
+                _startupException = ex;
+                Close();
+                return _completionSource.Task;
+            }
+
+            ShowOverlay();
+            return _completionSource.Task;
         }
 
         ConfigureInitialPixelBounds();
@@ -188,6 +279,23 @@ public partial class RegionCaptureWindow : Window
         return _completionSource.Task;
     }
 
+    private void ShowOverlay()
+    {
+        if (_overlayHost == null)
+        {
+            return;
+        }
+
+        EnsureInitialized();
+        ApplyStyling();
+        ApplyTemplate();
+        ClientSize = _overlayHost.LogicalSize;
+        IsVisible = true;
+        _overlayHost.Start();
+        OnOpened(this, EventArgs.Empty);
+        _overlayHost.RequestRender();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         Exception? closeException = _startupException;
@@ -196,6 +304,8 @@ public partial class RegionCaptureWindow : Window
         {
             _magnifierBitmap?.Dispose();
             _magnifierBitmap = null;
+            ScalingChanged -= OnWindowScalingChanged;
+            Resized -= OnLayerShellResized;
             _captureToolbar.LayoutUpdated -= OnCaptureToolbarLayoutUpdated;
             _editorWorkspace.DetachHostAnnotationToolbar(_annotationToolbar);
 
@@ -224,6 +334,9 @@ public partial class RegionCaptureWindow : Window
         }
         finally
         {
+            _overlayHost?.Dispose();
+            _overlayHost = null;
+
             if (closeException != null)
             {
                 _completionSource.TrySetException(closeException);
@@ -295,14 +408,42 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        if (_regionToolActive && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+        if (_regionToolActive && !e.Handled && _viewModel?.IsModalOpen != true &&
+            e.Source is not TextBox && FocusManager?.GetFocusedElement() is not TextBox &&
+            e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         {
             int distance = e.KeyModifiers.HasFlag(KeyModifiers.Shift)
                 ? RegionCaptureOptions.MoveSpeedMaximum
                 : RegionCaptureOptions.MoveSpeedMinimum;
             int dx = e.Key == Key.Left ? -distance : e.Key == Key.Right ? distance : 0;
             int dy = e.Key == Key.Up ? -distance : e.Key == Key.Down ? distance : 0;
-            CaptureHelpers.SetCursorPosition(CaptureHelpers.GetCursorPosition().Add(dx, dy));
+            bool movedSystemPointer = false;
+            if (!_usesKeyboardPointer && PlatformServices.IsInitialized)
+            {
+                IWindowService windowService = PlatformServices.Current.Windows;
+                if (windowService.GetCursorPosition() is PlatformPoint cursor)
+                {
+                    movedSystemPointer = windowService.SetCursorPosition(new PlatformPoint(cursor.X + dx, cursor.Y + dy));
+                }
+            }
+            if (!movedSystemPointer)
+            {
+                // Keep precision local to this capture when the compositor cannot warp the system pointer.
+                // Work in screenshot pixels, independent of the overlay's monitor scaling.
+                Point point = new(
+                    Math.Clamp(Math.Round(_lastPointerPoint.X) + dx, 0, _imageWidth - 1),
+                    Math.Clamp(Math.Round(_lastPointerPoint.Y) + dy, 0, _imageHeight - 1));
+                _usesKeyboardPointer = true;
+                _keyboardPointerOffset = point - _lastPhysicalPointerPoint;
+                _lastPointerPoint = point;
+                _regionOverlay.ShowKeyboardCursor = true;
+                _regionInputSurface.Cursor = HiddenCaptureCursor;
+                foreach (Border node in _regionResizeNodes.Values)
+                {
+                    node.Cursor = HiddenCaptureCursor;
+                }
+                UpdateRegionPointer(point, e.KeyModifiers);
+            }
             e.Handled = true;
             return;
         }
@@ -424,7 +565,7 @@ public partial class RegionCaptureWindow : Window
         _regionOverlay.ShowCenterCrosshair = _request.RegionCaptureOptions.ShowCenterCrosshair;
         _regionOverlay.ShowCursorCrosshair = _request.RegionCaptureOptions.ShowScreenCrosshair;
         _cursorScaling = GetInitialScaling();
-        _regionInputSurface.Cursor = CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
         InitializeRegionResizeNodes();
 
         _magnifierView.IsVisible = IsMagnifierShown;
@@ -575,33 +716,49 @@ public partial class RegionCaptureWindow : Window
             }
 
             ApplyPixelSize();
-            Helpers.EnsureWindowPosition(this, _request.ScreenBounds.X, _request.ScreenBounds.Y);
-#if !WINDOWS
-            RegionCaptureIntegration.KeepOverlayPlaced(this, _request.ScreenBounds);
-#endif
-            if (GetWindowScaling() != _appliedPixelScaling)
+            if (_overlayHost == null && !_usesNativeWaylandLayerShell)
+            {
+                CoverScreen();
+                Helpers.EnsureWindowPosition(this, _request.ScreenBounds.X, _request.ScreenBounds.Y);
+            }
+
+            if (GetRenderScaling() != _appliedPixelScaling)
             {
                 UpdatePixelTransforms();
             }
 
-            WindowGeometryLog.Record(this, "Region capture", _request.ScreenBounds,
-                new System.Drawing.Size(_imageWidth, _imageHeight), GetGeometryChecks, trackDpiChanges: true);
+            if (_overlayHost == null)
+            {
+                WindowGeometryLog.Record(this, "Region capture", _request.ScreenBounds,
+                    new System.Drawing.Size(_imageWidth, _imageHeight), GetGeometryChecks, trackDpiChanges: true);
+            }
 
             if (_request.CursorBitmap != null)
             {
                 ActivateRegionTool();
             }
 
-            Activate();
-            Focus();
+            if (_overlayHost == null)
+            {
+                // After a global hotkey another application is in front; on macOS the overlay only gets the keyboard (Esc to cancel)
+                // once ShareX itself is active.
+                if (PlatformServices.IsInitialized)
+                {
+                    PlatformServices.Current.Windows.ActivateOwnApplication();
+                }
+                Activate();
+                Focus();
+            }
+
             _regionInputSurface.Focus();
 
+            _opened = true;
             DrawingPoint cursorPosition = CaptureHelpers.GetCursorPosition();
-            _lastPointerPoint = ClampPoint(new Point(
-                cursorPosition.X - _request.ScreenBounds.X,
-                cursorPosition.Y - _request.ScreenBounds.Y));
-            UpdateToolbarPosition(new PixelPoint(cursorPosition.X, cursorPosition.Y));
+            _lastPointerPoint = ClampPoint(ScreenToImage(cursorPosition));
+            _lastPhysicalPointerPoint = _lastPointerPoint;
+            UpdateToolbarPosition(cursorPosition);
             UpdateHud(_lastPointerPoint);
+            _overlayHost?.RequestRender();
 
             _ = LoadWindowRegionsAsync();
 
@@ -625,37 +782,29 @@ public partial class RegionCaptureWindow : Window
 
     private async Task LoadWindowRegionsAsync()
     {
-        if (_request == null || !_request.RegionCaptureOptions.DetectWindows)
+        if (_request == null || !_request.RegionCaptureOptions.DetectWindows || !PlatformServices.IsInitialized)
         {
             return;
         }
 
         try
         {
+            IWindowService windows = PlatformServices.Current.Windows;
+            if (!windows.Support.IsSupported) return;
             IntPtr ignoredHandle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-#if !WINDOWS
-            // Window detection identifies windows by their window server id, not by the NSWindow pointer.
-            if (ignoredHandle != IntPtr.Zero)
+            bool detectControls = _request.RegionCaptureOptions.DetectControls &&
+                PlatformServices.Current.WindowManagement.GetSupport(WindowManagementFeature.ChildControls).IsSupported;
+            IReadOnlyList<SnapTarget> result = await Task.Run(() =>
             {
-                ignoredHandle = (IntPtr)MacOSNative.GetWindowNumber(ignoredHandle);
-            }
-#endif
-            WindowsRectangleList windows = new WindowsRectangleList
-            {
-                IncludeChildWindows = _request.RegionCaptureOptions.DetectControls,
-                Timeout = 5000
-            };
-
-            if (ignoredHandle != IntPtr.Zero)
-            {
-                windows.IgnoreHandleList.Add(ignoredHandle);
-            }
-
-            IReadOnlyList<SimpleWindowInfo> result = await Task.Run(windows.GetWindowInfoList);
+                // Enumerating child controls of a hung application can stall; give up after five seconds as before.
+                using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                return windows.GetSnapTargets(detectControls, ignoredHandle.ToInt64(), timeout.Token);
+            });
             if (!_closing)
             {
                 _windows = result;
                 UpdateHover(_lastPointerPoint);
+                _overlayHost?.RequestRender();
             }
         }
         catch (Exception ex)
@@ -670,14 +819,6 @@ public partial class RegionCaptureWindow : Window
         {
             ActivateAnnotationTool();
         }
-#if !WINDOWS
-        // The shared editor takes its DPI scale from RenderScaling, which is lower than the pixel scale on a display with
-        // fewer pixels per point than the densest one.
-        else if (e.PropertyName == nameof(MainViewModel.DpiScale) && _viewModel != null)
-        {
-            _viewModel.DpiScale = GetWindowScaling();
-        }
-#endif
     }
 
     private void OnAnnotationToolSelected(object? sender, EditorTool tool)
@@ -707,6 +848,10 @@ public partial class RegionCaptureWindow : Window
         _regionToolActive = true;
         _regionInputSurface.IsVisible = true;
         _regionInputSurface.IsHitTestVisible = true;
+        foreach (Border node in _regionResizeNodes.Values)
+        {
+            node.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetOpenHandCursor(_cursorScaling);
+        }
         _regionOverlay.IsVisible = true;
         _regionOverlay.ShowCursorCrosshair = _request?.RegionCaptureOptions.ShowScreenCrosshair == true;
         SetRegionResizeNodesVisible(!IsQuickCapture && CanResizeSelection());
@@ -714,7 +859,7 @@ public partial class RegionCaptureWindow : Window
         _viewModel?.SetActiveHostToolbarItem(RegionCaptureToolbar.GetItemId(_regionShape));
         _annotationToolbar.ShowToolOptions = false;
         _editorWorkspace.CancelActiveInteractionOrSelection();
-        _regionInputSurface.Cursor = CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
         bool showMagnifier = IsMagnifierShown;
         bool showInfo = _request?.RegionCaptureOptions.ShowInfo == true;
         _magnifierView.IsVisible = showMagnifier;
@@ -732,6 +877,10 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
+        _usesKeyboardPointer = false;
+        _keyboardPointerOffset = default;
+        _lastPointerPoint = _lastPhysicalPointerPoint;
+        _regionOverlay.ShowKeyboardCursor = false;
         _regionToolActive = false;
         SetInteraction(RegionInteraction.None);
         bool showSelection = !IsQuickCapture && HasAnyRegion();
@@ -757,7 +906,7 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        Point point = ClampPoint(e.GetPosition(_regionInputSurface));
+        Point point = GetRegionPointerPoint(e);
         _lastPointerPoint = point;
         PointerPointProperties properties = e.GetCurrentPoint(_regionInputSurface).Properties;
 
@@ -866,7 +1015,7 @@ public partial class RegionCaptureWindow : Window
         SetRegionResizeNodesVisible(false);
         if (_interaction is RegionInteraction.Moving or RegionInteraction.Resizing)
         {
-            _regionInputSurface.Cursor = CursorAssetLoader.GetClosedHandCursor(_cursorScaling);
+            _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetClosedHandCursor(_cursorScaling);
         }
         e.Pointer.Capture(_regionInputSurface);
         e.Handled = true;
@@ -879,7 +1028,7 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        Point point = ClampPoint(e.GetPosition(_regionInputSurface));
+        Point point = GetRegionPointerPoint(e);
         _lastPointerPoint = point;
 
         if (TryCancelRegionCreation(e, point))
@@ -892,6 +1041,18 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
+        UpdateRegionPointer(point, e.KeyModifiers);
+        e.Handled = true;
+    }
+
+    private Point GetRegionPointerPoint(PointerEventArgs e)
+    {
+        _lastPhysicalPointerPoint = ClampPoint(e.GetPosition(_regionInputSurface));
+        return ClampPoint(_lastPhysicalPointerPoint + _keyboardPointerOffset);
+    }
+
+    private void UpdateRegionPointer(Point point, KeyModifiers modifiers)
+    {
         UpdateHud(point);
 
         switch (_interaction)
@@ -905,14 +1066,14 @@ public partial class RegionCaptureWindow : Window
                     SetInteraction(RegionInteraction.Creating);
                     _selectedCandidate = null;
                     SetSelection(new CaptureRegion(_regionOverlay.HoverShape, default), null);
-                    UpdateSelectionDuringCreation(point, e.KeyModifiers);
+                    UpdateSelectionDuringCreation(point, modifiers);
                 }
                 break;
             case RegionInteraction.Creating when _freehandPoints != null:
-                AddFreehandPoint(point, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                AddFreehandPoint(point, modifiers.HasFlag(KeyModifiers.Shift));
                 break;
             case RegionInteraction.Creating:
-                UpdateSelectionDuringCreation(point, e.KeyModifiers);
+                UpdateSelectionDuringCreation(point, modifiers);
                 break;
             case RegionInteraction.Moving:
                 MoveSelection(point.X - _pressPoint.X, point.Y - _pressPoint.Y, _interactionStartRegion);
@@ -921,8 +1082,6 @@ public partial class RegionCaptureWindow : Window
                 ResizeSelection(point);
                 break;
         }
-
-        e.Handled = true;
     }
 
     private void OnRegionPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -932,7 +1091,7 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        Point point = ClampPoint(e.GetPosition(_regionInputSurface));
+        Point point = GetRegionPointerPoint(e);
         _lastPointerPoint = point;
 
         if (TryCancelRegionCreation(e, point))
@@ -965,7 +1124,7 @@ public partial class RegionCaptureWindow : Window
         e.Pointer.Capture(null);
         SetInteraction(RegionInteraction.None);
         _resizeNode = null;
-        _regionInputSurface.Cursor = CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
         ResetCreationModifiers();
 
         if (_freehandPoints != null)
@@ -1140,7 +1299,7 @@ public partial class RegionCaptureWindow : Window
         _magnifierPanel.UpdateLayout();
     }
 
-    private void UpdateToolbarPosition(PixelPoint desktopPoint)
+    private void UpdateToolbarPosition(DrawingPoint screenPoint)
     {
         if (_request == null)
         {
@@ -1149,39 +1308,25 @@ public partial class RegionCaptureWindow : Window
 
         double scale = GetToolbarScale();
         DrawingPoint saved = _request.RegionCaptureOptions.ToolbarPosition;
-        if (!saved.IsEmpty)
+        if (!saved.IsEmpty && DesktopScreen.FromPoint(saved) != null)
         {
-            PixelPoint savedPoint = new(saved.X, saved.Y);
-            bool onScreen = Screens.All.Any(screen => screen.GetPixelBounds().Contains(savedPoint));
-#if !WINDOWS
-            // The overlay covers one display, so a position saved on another one cannot be used.
-            onScreen &= _request.ScreenBounds.Contains(saved);
-#endif
-            if (onScreen)
-            {
-                SetCaptureToolbarAnchor(
-                    (saved.X - _request.ScreenBounds.X) / scale,
-                    (saved.Y - _request.ScreenBounds.Y) / scale);
-                return;
-            }
+            Point savedPoint = ScreenToImage(saved);
+            SetCaptureToolbarAnchor(savedPoint.X / scale, savedPoint.Y / scale);
+            return;
         }
 
-        Screen? screen = Screens.ScreenFromPixel(desktopPoint);
+        // The platform's screen list uses the same coordinates as the capture.
+        DesktopScreen? screen = DesktopScreen.FromPoint(screenPoint);
         if (screen == null)
         {
             return;
         }
 
-        PixelRect bounds = screen.GetPixelBounds();
-        _captureToolbarScreenBounds = bounds;
-        double monitorCenterX = bounds.X - _request.ScreenBounds.X + bounds.Width / 2d;
-#if WINDOWS
-        double monitorTop = bounds.Y - _request.ScreenBounds.Y;
-#else
-        // Below the menu bar, whose area holds the camera housing on some Macs and would hide the toolbar.
-        double monitorTop = screen.GetPixelWorkingArea().Y - _request.ScreenBounds.Y;
-#endif
-        SetCaptureToolbarAnchor(monitorCenterX / scale, monitorTop / scale);
+        _captureToolbarScreenBounds = screen.Bounds;
+        Rect monitor = ScreenToImage(screen.Bounds);
+        // Below the camera housing of a MacBook, which would hide the middle of the toolbar.
+        double top = ScreenToImage(new DrawingPoint(screen.Bounds.X, screen.Bounds.Y + screen.ObscuredTop)).Y;
+        SetCaptureToolbarAnchor((monitor.X + monitor.Width / 2d) / scale, top / scale);
     }
 
     /// <summary>
@@ -1196,7 +1341,19 @@ public partial class RegionCaptureWindow : Window
         }
 
         IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        DrawingRectangle windowBounds = NativeMethods.GetWindowRect(handle);
+        if (!PlatformServices.IsInitialized || handle == IntPtr.Zero)
+        {
+            yield break;
+        }
+
+        NativeWindowGeometry? native = PlatformServices.Current.Windows.ReadNativeWindowGeometry(handle.ToInt64());
+        if (native == null)
+        {
+            yield break;
+        }
+
+        PlatformRectangle bounds = native.Value.Bounds;
+        DrawingRectangle windowBounds = DrawingRectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
         double windowsScaling = WindowGeometryLog.GetWindowScaling(handle) ?? GetWindowScaling();
         DrawingPoint cursor = CaptureHelpers.GetCursorPosition();
 
@@ -1207,9 +1364,9 @@ public partial class RegionCaptureWindow : Window
         if (_captureToolbar.IsVisible && _captureToolbar.TranslatePoint(new Point(_captureToolbar.Bounds.Width / 2, 0), this) is Point toolbarTop)
         {
             DrawingPoint saved = _request.RegionCaptureOptions.ToolbarPosition;
-            PixelRect? monitor = Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y))?.GetPixelBounds();
+            Screen? screen = Screens.ScreenFromPoint(new PixelPoint(cursor.X, cursor.Y));
             DrawingPoint expected = !saved.IsEmpty ? saved :
-                monitor is PixelRect bounds ? new DrawingPoint(bounds.X + bounds.Width / 2, bounds.Y) : cursor;
+                screen != null ? new DrawingPoint(screen.Bounds.X + screen.Bounds.Width / 2, screen.Bounds.Y) : cursor;
 
             // The toolbar sits a margin below the monitor's top edge, so only its horizontal centre is compared.
             yield return new WindowGeometryCheck("Toolbar centre (Avalonia scaling)", expected, ToScreen(toolbarTop, GetWindowScaling()), CompareY: false);
@@ -1229,29 +1386,39 @@ public partial class RegionCaptureWindow : Window
         return GetWindowScaling();
     }
 
-    /// <summary>Screenshot pixels per device independent unit of the window.</summary>
     private double GetWindowScaling()
     {
-        return this.GetPixelScaling();
+        return GetRenderScaling();
     }
-
-    // macOS sizes a cursor image in points, so it must not be enlarged for a Retina display.
-    private static double GetCursorScaling(double pixelScaling) => OperatingSystem.IsWindows() ? pixelScaling : 1;
 
     /// <summary>Scaling of the monitor at the given desktop point, or of the window when the point is not on a monitor.</summary>
     private double GetMonitorScaling(PixelPoint desktopPoint)
     {
-        double scaling = Screens.ScreenFromPixel(desktopPoint)?.GetPixelScaling() ?? 0;
+        if (_overlayHost?.GetOutputScalingAt(desktopPoint) is double overlayScaling)
+        {
+            return overlayScaling;
+        }
+
+        if (_usesNativeWaylandLayerShell)
+        {
+            return GetWindowScaling();
+        }
+
+        double scaling = Screens.ScreenFromPoint(desktopPoint)?.Scaling ?? 0;
         return double.IsFinite(scaling) && scaling > 0 ? scaling : GetWindowScaling();
     }
 
+    // Avalonia's monitors use the capture's screen coordinates on Windows and X11. Where they differ (Hyprland, sway), a point
+    // that misses them falls back to the window's scaling.
     private double GetMonitorScaling(Point imagePoint)
     {
-        return _request == null
-            ? GetWindowScaling()
-            : GetMonitorScaling(new PixelPoint(
-                _request.ScreenBounds.X + (int)Math.Floor(imagePoint.X),
-                _request.ScreenBounds.Y + (int)Math.Floor(imagePoint.Y)));
+        if (_request == null)
+        {
+            return GetWindowScaling();
+        }
+
+        DrawingPoint screenPoint = ImageToScreen(Math.Floor(imagePoint.X), Math.Floor(imagePoint.Y));
+        return GetMonitorScaling(new PixelPoint(screenPoint.X, screenPoint.Y));
     }
 
     /// <summary>
@@ -1272,19 +1439,19 @@ public partial class RegionCaptureWindow : Window
     /// <summary>Recreates the custom cursors when the pointer moves to a monitor with different scaling, so they keep their size.</summary>
     private void UpdateCursorScaling(Point imagePoint)
     {
-        double scaling = GetCursorScaling(GetMonitorScaling(imagePoint));
+        double scaling = GetMonitorScaling(imagePoint);
         if (Math.Abs(scaling - _cursorScaling) < 0.001)
         {
             return;
         }
 
         _cursorScaling = scaling;
-        _regionInputSurface.Cursor = _interaction is RegionInteraction.Moving or RegionInteraction.Resizing
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : _interaction is RegionInteraction.Moving or RegionInteraction.Resizing
             ? CursorAssetLoader.GetClosedHandCursor(scaling)
             : CursorAssetLoader.GetCrosshairCursor(scaling);
         foreach (Border node in _regionResizeNodes.Values)
         {
-            node.Cursor = CursorAssetLoader.GetOpenHandCursor(scaling);
+            node.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetOpenHandCursor(scaling);
         }
     }
 
@@ -1298,13 +1465,32 @@ public partial class RegionCaptureWindow : Window
         if (_request != null)
         {
             double scaling = GetWindowScaling();
-            _captureToolbarMonitorScale = GetMonitorScaleFactor(new PixelPoint(
-                _request.ScreenBounds.X + (int)Math.Floor(centerX * scaling),
-                _request.ScreenBounds.Y + (int)Math.Floor(top * scaling)));
+            _captureToolbarMonitorScale = GetMonitorScaleFactor(new Point(centerX * scaling, top * scaling));
             ApplyCaptureToolbarScale();
         }
 
         PositionCaptureToolbar();
+    }
+
+    private Point ScreenToImage(DrawingPoint point) => new(
+        (point.X - _request!.ScreenBounds.X) * _pixelsPerScreenX,
+        (point.Y - _request.ScreenBounds.Y) * _pixelsPerScreenY);
+
+    private Rect ScreenToImage(DrawingRectangle rectangle) => new(
+        (rectangle.X - _request!.ScreenBounds.X) * _pixelsPerScreenX,
+        (rectangle.Y - _request.ScreenBounds.Y) * _pixelsPerScreenY,
+        rectangle.Width * _pixelsPerScreenX,
+        rectangle.Height * _pixelsPerScreenY);
+
+    private DrawingPoint ImageToScreen(double x, double y) => new(
+        _request!.ScreenBounds.X + (int)Math.Round(x / _pixelsPerScreenX),
+        _request.ScreenBounds.Y + (int)Math.Round(y / _pixelsPerScreenY));
+
+    private DrawingRectangle ImageToScreen(int left, int top, int width, int height)
+    {
+        DrawingPoint topLeft = ImageToScreen(left, top);
+        DrawingPoint bottomRight = ImageToScreen(left + width, top + height);
+        return new DrawingRectangle(topLeft.X, topLeft.Y, Math.Max(1, bottomRight.X - topLeft.X), Math.Max(1, bottomRight.Y - topLeft.Y));
     }
 
     private void OnCaptureToolbarLayoutUpdated(object? sender, EventArgs e)
@@ -1429,8 +1615,7 @@ public partial class RegionCaptureWindow : Window
         {
             _draggingCaptureToolbar = false;
             _request.RegionCaptureOptions.ToolbarPosition = DrawingPoint.Empty;
-            DrawingPoint cursorPosition = CaptureHelpers.GetCursorPosition();
-            UpdateToolbarPosition(new PixelPoint(cursorPosition.X, cursorPosition.Y));
+            UpdateToolbarPosition(CaptureHelpers.GetCursorPosition());
             return;
         }
 
@@ -1495,9 +1680,7 @@ public partial class RegionCaptureWindow : Window
         double top = AvaloniaCanvas.GetTop(_captureToolbar);
         _captureToolbarCenterX = centerX;
         _captureToolbarTop = top;
-        _request.RegionCaptureOptions.ToolbarPosition = new DrawingPoint(
-            _request.ScreenBounds.X + (int)Math.Round(centerX * scale),
-            _request.ScreenBounds.Y + (int)Math.Round(top * scale));
+        _request.RegionCaptureOptions.ToolbarPosition = ImageToScreen(centerX * scale, top * scale);
     }
 
     private void OnCaptureHostKeyDown(object? sender, KeyEventArgs e)
@@ -1521,12 +1704,10 @@ public partial class RegionCaptureWindow : Window
 
         double scale = GetToolbarScale();
         Point pointer = e.GetPosition(this);
-        PixelPoint desktopPoint = new(
-            _request.ScreenBounds.X + (int)Math.Round(pointer.X * scale),
-            _request.ScreenBounds.Y + (int)Math.Round(pointer.Y * scale));
-        if (!_captureToolbarScreenBounds.Contains(desktopPoint))
+        DrawingPoint screenPoint = ImageToScreen(pointer.X * scale, pointer.Y * scale);
+        if (!_captureToolbarScreenBounds.Contains(screenPoint))
         {
-            UpdateToolbarPosition(desktopPoint);
+            UpdateToolbarPosition(screenPoint);
         }
     }
 
@@ -1705,10 +1886,9 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        double screenX = _request.ScreenBounds.X + Math.Round(imagePoint.X);
-        double screenY = _request.ScreenBounds.Y + Math.Round(imagePoint.Y);
-        SimpleWindowInfo? candidate = _windows.FirstOrDefault(window =>
-            ContainsPoint(window.Rectangle, screenX, screenY));
+        DrawingPoint screenPoint = ImageToScreen(imagePoint.X, imagePoint.Y);
+        SnapTarget? candidate = _windows.FirstOrDefault(window =>
+            ContainsPoint(ToDrawingRectangle(window.Bounds), screenPoint.X, screenPoint.Y));
 
         if (candidate == null)
         {
@@ -1717,13 +1897,11 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        DrawingRectangle candidateRectangle = candidate.Rectangle;
-        double candidateLeft = (double)candidateRectangle.X - _request.ScreenBounds.X;
-        double candidateTop = (double)candidateRectangle.Y - _request.ScreenBounds.Y;
-        double left = Math.Max(0, candidateLeft);
-        double top = Math.Max(0, candidateTop);
-        double right = Math.Min(_imageWidth, candidateLeft + candidateRectangle.Width);
-        double bottom = Math.Min(_imageHeight, candidateTop + candidateRectangle.Height);
+        Rect candidateRectangle = ScreenToImage(ToDrawingRectangle(candidate.Bounds));
+        double left = Math.Max(0, candidateRectangle.X);
+        double top = Math.Max(0, candidateRectangle.Y);
+        double right = Math.Min(_imageWidth, candidateRectangle.Right);
+        double bottom = Math.Min(_imageHeight, candidateRectangle.Bottom);
         Rect hover = right > left && bottom > top
             ? new Rect(left, top, right - left, bottom - top)
             : default;
@@ -1731,6 +1909,9 @@ public partial class RegionCaptureWindow : Window
         _hoverCandidate = RegionSelectionOverlay.IsValid(hover) ? candidate : null;
         _regionOverlay.HoverRectangle = hover;
     }
+
+    private static DrawingRectangle ToDrawingRectangle(PlatformRectangle rectangle) =>
+        new DrawingRectangle(rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
 
     private static bool ContainsPoint(DrawingRectangle rectangle, double x, double y)
     {
@@ -1741,12 +1922,12 @@ public partial class RegionCaptureWindow : Window
     }
 
     /// <summary>Sets the bounds of the rectangle or ellipse selection.</summary>
-    private void SetSelection(Rect rectangle, SimpleWindowInfo? candidate)
+    private void SetSelection(Rect rectangle, SnapTarget? candidate)
     {
         SetSelection(_regionOverlay.Selection with { Bounds = rectangle }, candidate);
     }
 
-    private void SetSelection(CaptureRegion region, SimpleWindowInfo? candidate)
+    private void SetSelection(CaptureRegion region, SnapTarget? candidate)
     {
         _regionOverlay.Selection = region with
         {
@@ -1914,7 +2095,7 @@ public partial class RegionCaptureWindow : Window
             _magnifierPanel.IsVisible = true;
             _pointerInfoText.Text = GetPointerInfoText(imagePoint);
 
-            double scale = Math.Max(1, GetWindowScaling());
+            double scale = Math.Max(1, GetRenderScaling());
             Point pointer = new Point(imagePoint.X / scale, imagePoint.Y / scale);
             double monitorScale = GetMonitorScaleFactor(imagePoint);
             _magnifierScale.ScaleX = monitorScale;
@@ -1939,9 +2120,7 @@ public partial class RegionCaptureWindow : Window
 
         int imageX = Math.Clamp((int)Math.Round(imagePoint.X), 0, _imageWidth - 1);
         int imageY = Math.Clamp((int)Math.Round(imagePoint.Y), 0, _imageHeight - 1);
-        DrawingPoint screenPosition = new(
-            _request.ScreenBounds.X + imageX,
-            _request.ScreenBounds.Y + imageY);
+        DrawingPoint screenPosition = ImageToScreen(imageX, imageY);
 
         RegionCaptureOptions options = _request.RegionCaptureOptions;
         if (options.UseCustomInfoText)
@@ -2046,7 +2225,7 @@ public partial class RegionCaptureWindow : Window
 
     private int NormalizeMagnifierPixelCount(int requestedCount)
     {
-        double scale = double.IsFinite(RenderScaling) && RenderScaling > 0 ? RenderScaling : 1;
+        double scale = GetRenderScaling();
         int magnifierSize = Math.Clamp(_request?.RegionCaptureOptions.MagnifierSize ?? RegionCaptureOptions.MagnifierSizeMinimum,
             RegionCaptureOptions.MagnifierSizeMinimum,
             RegionCaptureOptions.MagnifierSizeMaximum);
@@ -2090,12 +2269,11 @@ public partial class RegionCaptureWindow : Window
         int width = Math.Max(1, (int)Math.Round(selection.Width));
         int height = Math.Max(1, (int)Math.Round(selection.Height));
         // Same format as ShareX 21. X and Y are screen coordinates, matching the cursor info label.
-        int screenX = _request.ScreenBounds.X + (int)Math.Round(selection.X);
-        int screenY = _request.ScreenBounds.Y + (int)Math.Round(selection.Y);
-        _selectionInfoText.Text = $"X: {screenX} Y: {screenY} W: {width} H: {height}";
+        DrawingPoint screenPosition = ImageToScreen(selection.X, selection.Y);
+        _selectionInfoText.Text = $"X: {screenPosition.X} Y: {screenPosition.Y} W: {width} H: {height}";
         _selectionInfoPanel.IsVisible = true;
 
-        double scale = Math.Max(1, GetWindowScaling());
+        double scale = Math.Max(1, GetRenderScaling());
         double baseWidth = _selectionInfoPanel.Bounds.Width > 0 ? _selectionInfoPanel.Bounds.Width : 100;
         double baseHeight = _selectionInfoPanel.Bounds.Height > 0 ? _selectionInfoPanel.Bounds.Height : 36;
         double left = selection.Left / scale;
@@ -2139,22 +2317,18 @@ public partial class RegionCaptureWindow : Window
             return windowBounds;
         }
 
-        PixelPoint desktopPoint = new PixelPoint(
-            _request.ScreenBounds.X + (int)Math.Floor(imagePoint.X),
-            _request.ScreenBounds.Y + (int)Math.Floor(imagePoint.Y));
-        Screen? screen = Screens.ScreenFromPixel(desktopPoint);
-        if (screen == null)
+        // The platform's screen list uses the same coordinates as the capture.
+        DrawingPoint screenPoint = ImageToScreen(Math.Floor(imagePoint.X), Math.Floor(imagePoint.Y));
+        DesktopScreen? screen = DesktopScreen.FromPoint(screenPoint);
+        if (screen == null || !screen.Bounds.Contains(screenPoint))
         {
             return windowBounds;
         }
 
-        double scale = Math.Max(1, GetWindowScaling());
-        PixelRect bounds = screen.GetPixelBounds();
-        Rect monitorBounds = new Rect(
-            (bounds.X - _request.ScreenBounds.X) / scale,
-            (bounds.Y - _request.ScreenBounds.Y) / scale,
-            bounds.Width / scale,
-            bounds.Height / scale).Intersect(windowBounds);
+        double scale = Math.Max(1, GetRenderScaling());
+        Rect monitor = ScreenToImage(screen.Bounds);
+        Rect monitorBounds = new Rect(monitor.X / scale, monitor.Y / scale, monitor.Width / scale, monitor.Height / scale)
+            .Intersect(windowBounds);
         return monitorBounds.Width > 0 && monitorBounds.Height > 0 ? monitorBounds : windowBounds;
     }
 
@@ -2185,8 +2359,7 @@ public partial class RegionCaptureWindow : Window
 
         if (isMagnifierPanel)
         {
-            // Snaps to device pixels, which on a low density Mac display are not the screenshot's pixels.
-            double scale = Math.Max(1, RenderScaling);
+            double scale = Math.Max(1, GetRenderScaling());
             targetX = Math.Round(targetX * scale) / scale;
             targetY = Math.Round(targetY * scale) / scale;
             _magnifierTransform.X = targetX;
@@ -2285,11 +2458,7 @@ public partial class RegionCaptureWindow : Window
             DrawingRectangle screenRectangle = DrawingRectangle.Intersect(lastRegion, _request.ScreenBounds);
             if (!screenRectangle.IsEmpty)
             {
-                regions.Add(new Rect(
-                    screenRectangle.X - _request.ScreenBounds.X,
-                    screenRectangle.Y - _request.ScreenBounds.Y,
-                    screenRectangle.Width,
-                    screenRectangle.Height));
+                regions.Add(ScreenToImage(screenRectangle));
             }
         }
 
@@ -2303,21 +2472,13 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-        PixelPoint desktopPoint = new PixelPoint(
-            _request.ScreenBounds.X + (int)Math.Round(_lastPointerPoint.X),
-            _request.ScreenBounds.Y + (int)Math.Round(_lastPointerPoint.Y));
-        Screen? screen = Screens.ScreenFromPixel(desktopPoint);
+        DesktopScreen? screen = DesktopScreen.FromPoint(ImageToScreen(_lastPointerPoint.X, _lastPointerPoint.Y));
         if (screen == null)
         {
             return;
         }
 
-        PixelRect bounds = screen.GetPixelBounds();
-        Rect relative = new Rect(
-            bounds.X - _request.ScreenBounds.X,
-            bounds.Y - _request.ScreenBounds.Y,
-            bounds.Width,
-            bounds.Height);
+        Rect relative = ScreenToImage(screen.Bounds);
         Complete(RegionSelectionOverlay.Intersect(relative,
             new Rect(0, 0, _imageWidth, _imageHeight)),
             includeWindowInfo: false);
@@ -2406,66 +2567,51 @@ public partial class RegionCaptureWindow : Window
         }
 
         DrawingRectangle screenRectangle = ToScreenRectangle(bounds);
-        WindowInfo? windowInfo = includeWindowInfo ? FindTopLevelWindowInfo(screenRectangle) : null;
-        IntPtr windowHandle = includeWindowInfo && shapes.Count == 1 && shapes[0].IsRectangle &&
-            _selectedCandidate is { IsWindow: true } && _selectedCandidate.Rectangle == screenRectangle
-            ? _selectedCandidate.Handle
-            : IntPtr.Zero;
+        SnapTarget? candidate = includeWindowInfo ? FindTopLevelCandidate(screenRectangle) : null;
+        long windowHandle = 0;
+
+        if (includeWindowInfo && shapes.Count == 1 && shapes[0].IsRectangle &&
+            _selectedCandidate is { IsWindow: true } candidateWindow &&
+            SameRectangle(ToDrawingRectangle(candidateWindow.Bounds), screenRectangle))
+        {
+            windowHandle = candidateWindow.Handle;
+        }
 
         _pendingResult = new AvaloniaRegionCaptureResult(
             output,
             screenRectangle,
-            windowInfo,
+            candidate?.Window,
             _viewModel?.IsDirty == true,
             windowHandle);
         RegionCaptureIntegration.SetLastRegion(screenRectangle, regions.Select(ToScreenRectangle).ToArray());
         _closing = true;
 
-#if WINDOWS
-        if (windowHandle != IntPtr.Zero)
+        if (windowHandle != 0 && PlatformServices.IsInitialized &&
+            TryGetPlatformHandle()?.Handle is IntPtr overlay && overlay != IntPtr.Zero)
         {
             // The window may be captured again from the screen right after this one closes, so it must not fade out.
-            DisableWindowTransitions();
+            PlatformServices.Current.Windows.DisableTransitions(overlay.ToInt64());
         }
-#endif
 
         Close();
     }
 
-#if WINDOWS
-    private void DisableWindowTransitions()
-    {
-        IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+    private DrawingRectangle ToScreenRectangle(DrawingRectangle imageRectangle) =>
+        ImageToScreen(imageRectangle.X, imageRectangle.Y, imageRectangle.Width, imageRectangle.Height);
 
-        if (OperatingSystem.IsWindows() && handle != IntPtr.Zero)
-        {
-            int disabled = 1;
-            NativeMethods.DwmSetWindowAttribute(handle, (int)DWMWINDOWATTRIBUTE.DWMWA_TRANSITIONS_FORCEDISABLED,
-                ref disabled, sizeof(int));
-        }
-    }
-#endif
+    private static bool SameRectangle(DrawingRectangle first, DrawingRectangle second) =>
+        first.X == second.X && first.Y == second.Y && first.Width == second.Width && first.Height == second.Height;
 
-    private DrawingRectangle ToScreenRectangle(DrawingRectangle imageRectangle)
-    {
-        return new DrawingRectangle(
-            _request!.ScreenBounds.X + imageRectangle.X,
-            _request.ScreenBounds.Y + imageRectangle.Y,
-            imageRectangle.Width,
-            imageRectangle.Height);
-    }
-
-    private WindowInfo? FindTopLevelWindowInfo(DrawingRectangle selectedRectangle)
+    private SnapTarget? FindTopLevelCandidate(DrawingRectangle selectedRectangle)
     {
         if (_selectedCandidate is { IsWindow: true })
         {
-            return _selectedCandidate.GetWindowInfo();
+            return _selectedCandidate;
         }
 
         // Prefer the window under the cursor (the clicked window), because the selection center can be covered by another window.
-        DrawingPoint point = new DrawingPoint(
-            _request!.ScreenBounds.X + (int)_lastPointerPoint.X,
-            _request.ScreenBounds.Y + (int)_lastPointerPoint.Y);
+        // The pointer is in screenshot pixels; window bounds are in screen coordinates (points on a Retina Mac).
+        DrawingPoint point = ImageToScreen(_lastPointerPoint.X, _lastPointerPoint.Y);
 
         if (!selectedRectangle.Contains(point))
         {
@@ -2474,7 +2620,7 @@ public partial class RegionCaptureWindow : Window
                 selectedRectangle.Top + selectedRectangle.Height / 2);
         }
 
-        return _windows.FirstOrDefault(window => window.IsWindow && window.Rectangle.Contains(point))?.GetWindowInfo();
+        return _windows.FirstOrDefault(window => window.IsWindow && window.Bounds.Contains(new PlatformPoint(point.X, point.Y)));
     }
 
     private void CancelCapture()
@@ -2603,41 +2749,144 @@ public partial class RegionCaptureWindow : Window
             return;
         }
 
-#if WINDOWS
-        // Set Position exactly once, while the HWND still has its small initial size, on the monitor Windows will take the
-        // overlay's DPI from once it spans the desktop, so Avalonia and Windows agree on its scale. Then move it into place
-        // in screen pixels without reassigning Position, which would let Avalonia change its cached scale.
-        System.Drawing.Point anchor = RegionCaptureFixedScale.GetDpiAnchor(_request.ScreenBounds);
-        Position = new PixelPoint(anchor.X, anchor.Y);
+        if (_usesNativeWaylandLayerShell)
+        {
+            Width = double.NaN;
+            Height = double.NaN;
+            return;
+        }
 
-        // From here the overlay spans monitors and is sized in device pixels. Keep the scale it now has, or Windows switches
-        // it between the monitors' DPIs while it is resized and moved (mixed scaling) and selections miss the screenshot.
-        RegionCaptureFixedScale.Apply(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        if (_isWaylandBackend)
+        {
+            // On Wayland compositors without layer-shell (for example GNOME Mutter), an ordinary xdg_toplevel
+            // is constrained to the work area below the top panel, shifting the frozen screenshot and pointer
+            // by the panel height (#8867). Requesting FullScreen lets the compositor cover the entire display.
+            WindowState = Avalonia.Controls.WindowState.FullScreen;
+            return;
+        }
+
+        // Set Position exactly once, while the window is still small, on the monitor the system will take the overlay's DPI
+        // from once it spans the desktop. Then move it into place without reassigning Position, which would let Avalonia
+        // change its cached scale. PositionAtAnchor keeps that scale only after the move: dropping DPI changes before it would
+        // leave Avalonia on the scale of the monitor the window was created on. On macOS the bounds are already in points.
+        DrawingRectangle bounds = _request.ScreenBounds;
+        if (PlatformServices.IsInitialized && PlatformServices.Current.Windows.PositionsWindowsInPoints)
+        {
+            Position = new PixelPoint(bounds.X, bounds.Y);
+        }
+        else
+        {
+            RegionCaptureDpi.PositionAtAnchor(this, new PlatformRectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        }
         ApplyPixelSize();
         Helpers.EnsureWindowPosition(this, _request.ScreenBounds.X, _request.ScreenBounds.Y);
-#else
-        this.SetPixelPosition(new PixelPoint(_request.ScreenBounds.X, _request.ScreenBounds.Y));
-        ApplyPixelSize();
-        // Already before the window is shown, so that it appears on a full screen space instead of switching away from it.
-        RegionCaptureIntegration.PlaceOverlay(this, _request.ScreenBounds);
-#endif
+    }
+
+    /// <summary>
+    /// Where the system keeps ordinary windows below its menu bar (macOS, notably under a MacBook's notch), the overlay would show
+    /// the frozen screenshot shifted down by the menu bar's height and select areas that much too high.
+    /// </summary>
+    private void CoverScreen()
+    {
+        if (_request != null && PlatformServices.IsInitialized && TryGetPlatformHandle()?.Handle is IntPtr handle && handle != IntPtr.Zero)
+        {
+            DrawingRectangle bounds = _request.ScreenBounds;
+            PlatformServices.Current.Windows.CoverScreen(handle, new PlatformRectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        }
     }
 
     private void ApplyPixelSize()
     {
-        if (_request == null)
+        if (_usesNativeWaylandLayerShell || _request == null || (_isWaylandBackend && WindowState == Avalonia.Controls.WindowState.FullScreen))
         {
             return;
         }
 
-        double scaling = GetWindowScaling();
-        Width = _request.ScreenBounds.Width / scaling;
-        Height = _request.ScreenBounds.Height / scaling;
+        double scaling = GetRenderScaling();
+        Width = _imageWidth / scaling;
+        Height = _imageHeight / scaling;
+    }
+
+    private void OnWindowScalingChanged(object? sender, EventArgs e)
+    {
+        SyncWaylandPixelTransforms();
+    }
+
+    private void OnLayerShellResized(object? sender, WindowResizedEventArgs e)
+    {
+        SyncWaylandPixelTransforms();
+    }
+
+    private void SyncWaylandPixelTransforms()
+    {
+        if (_closing || _request == null)
+        {
+            return;
+        }
+
+        if (!_usesNativeWaylandLayerShell && _isWaylandBackend)
+        {
+            ApplyPixelSize();
+        }
+
+        if (Math.Abs(GetRenderScaling() - _appliedPixelScaling) > 0.0001)
+        {
+            UpdatePixelTransforms();
+
+            if (_opened)
+            {
+                UpdateToolbarPosition(ImageToScreen(_lastPointerPoint.X, _lastPointerPoint.Y));
+                UpdateHud(_lastPointerPoint);
+            }
+        }
+    }
+
+    private double GetRenderScaling()
+    {
+        if (_overlayHost != null)
+        {
+            return _overlayHost.RenderScaling;
+        }
+
+        double renderScaling = double.IsFinite(RenderScaling) && RenderScaling > 0 ? RenderScaling : 1;
+        if ((_usesNativeWaylandLayerShell || (_isWaylandBackend && WindowState == Avalonia.Controls.WindowState.FullScreen)) && _request != null)
+        {
+            return ResolveLayerShellScaling(_imageWidth, _imageHeight, ClientSize, renderScaling);
+        }
+
+        return renderScaling;
+    }
+
+    internal static double ResolveLayerShellScaling(int imageWidth, int imageHeight, Size clientSize, double renderScaling)
+    {
+        double fallback = double.IsFinite(renderScaling) && renderScaling > 0 ? renderScaling : 1;
+        if (imageWidth <= 0 || imageHeight <= 0 || !double.IsFinite(clientSize.Width) || !double.IsFinite(clientSize.Height) ||
+            clientSize.Width <= 0 || clientSize.Height <= 0)
+        {
+            return fallback;
+        }
+
+        double scaleX = imageWidth / clientSize.Width;
+        double scaleY = imageHeight / clientSize.Height;
+        if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || scaleX <= 0 || scaleY <= 0)
+        {
+            return fallback;
+        }
+
+        // Keep exact RenderScaling when it already agrees with the configured logical surface size;
+        // otherwise fit the captured pixels to the compositor-configured logical size so fractional
+        // scales (for example 2560x1600 on 2048x1280 at 125%) never clip while scaling settles.
+        if (Math.Abs(scaleX - scaleY) < 0.05)
+        {
+            return Math.Abs(fallback - scaleX) < 0.01 ? fallback : scaleX;
+        }
+
+        return fallback;
     }
 
     private void UpdatePixelTransforms()
     {
-        double scaling = GetWindowScaling();
+        double scaling = GetRenderScaling();
         _appliedPixelScaling = scaling;
         _regionTransform.LayoutTransform = new ScaleTransform(1 / scaling, 1 / scaling);
         if (_viewModel != null)
@@ -2646,29 +2895,29 @@ public partial class RegionCaptureWindow : Window
             _viewModel.Zoom = 1;
         }
         // UpdateHud switches the cursors to the scaling of the monitor under the pointer.
-        _cursorScaling = GetCursorScaling(scaling);
-        _regionInputSurface.Cursor = CursorAssetLoader.GetCrosshairCursor(_cursorScaling);
+        _cursorScaling = scaling;
+        _regionInputSurface.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetCrosshairCursor(scaling);
         foreach (Border node in _regionResizeNodes.Values)
         {
-            node.Cursor = CursorAssetLoader.GetOpenHandCursor(_cursorScaling);
+            node.Cursor = _usesKeyboardPointer ? HiddenCaptureCursor : CursorAssetLoader.GetOpenHandCursor(scaling);
         }
     }
 
-    /// <summary>Cursor scaling to use before the pointer position is known.</summary>
     private double GetInitialScaling()
     {
-#if WINDOWS
+        if (_overlayHost != null)
+        {
+            return _overlayHost.RenderScaling;
+        }
+
         if (_request == null)
         {
             return 1;
         }
 
-        System.Drawing.Point anchor = RegionCaptureFixedScale.GetDpiAnchor(_request.ScreenBounds);
-        return Screens.ScreenFromPixel(new PixelPoint(anchor.X, anchor.Y))?.GetPixelScaling() ??
-            Screens.Primary?.GetPixelScaling() ?? 1;
-#else
-        return 1;
-#endif
+        PlatformPoint anchor = RegionCaptureDpi.Anchor(new PlatformRectangle(
+            _request.ScreenBounds.X, _request.ScreenBounds.Y, _request.ScreenBounds.Width, _request.ScreenBounds.Height));
+        return Screens.ScreenFromPoint(new PixelPoint(anchor.X, anchor.Y))?.Scaling ?? Screens.Primary?.Scaling ?? 1;
     }
 
     private static byte GetDimAlpha(RegionCaptureOptions options)

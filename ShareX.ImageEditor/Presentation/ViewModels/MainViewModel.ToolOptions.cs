@@ -29,7 +29,6 @@ using ShareX.ImageEditor.Core.Annotations;
 using ShareX.ImageEditor.Integration;
 using ShareX.ImageEditor.Localization;
 using ShareX.ImageEditor.Presentation.Helpers;
-using ShareX.ImageEditor.Presentation.Rendering;
 using System.Reflection;
 
 namespace ShareX.ImageEditor.Presentation.ViewModels
@@ -404,9 +403,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
         private ArrowStyle _selectedArrowStyle = ArrowStyle.Classic;
 
         [ObservableProperty]
-        private CursorType _selectedCursorType = NormalizeCursorType(CursorType.Default);
-
-        private bool _isCursorStandIn;
+        private CursorType _selectedCursorType = CursorType.Default;
 
         partial void OnSelectedFontFamilyChanged(string value)
         {
@@ -484,10 +481,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
             CursorType normalizedCursorType = NormalizeCursorType(value);
             if (normalizedCursorType != value)
             {
-                // A stand-in for a cursor that cannot be drawn here must not replace the saved choice.
-                _isCursorStandIn = !WindowsCursorBitmapRenderer.IsSupported(value);
                 SelectedCursorType = normalizedCursorType;
-                _isCursorStandIn = false;
                 return;
             }
 
@@ -498,7 +492,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
                 isCursor = SelectedAnnotation is CursorAnnotation;
             }
 
-            if (isCursor && !_isCursorStandIn)
+            if (isCursor)
             {
                 Options.CursorType = normalizedCursorType;
             }
@@ -1296,7 +1290,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
                     ArrowRoundedCorners = Options.ArrowRoundedCorners;
                     break;
                 case EditorTool.Cursor:
-                    SelectedCursorType = Options.CursorType;
+                    SelectedCursorType = NormalizeCursorType(Options.CursorType);
                     break;
                 case EditorTool.Text:
                     SelectedColorValue = Options.TextBorderColor;
@@ -1450,7 +1444,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
                 CursorType.UpArrow,
                 CursorType.VSplit,
                 CursorType.WaitCursor
-            }.Where(WindowsCursorBitmapRenderer.IsSupported).ToArray();
+            };
         }
 
         private static IReadOnlyList<StepType> BuildAvailableStepTypes()
@@ -1484,12 +1478,7 @@ namespace ShareX.ImageEditor.Presentation.ViewModels
 
         private static CursorType NormalizeCursorType(CursorType cursorType)
         {
-            if (Enum.IsDefined(cursorType) && WindowsCursorBitmapRenderer.IsSupported(cursorType))
-            {
-                return cursorType;
-            }
-
-            return WindowsCursorBitmapRenderer.IsSupported(CursorType.Default) ? CursorType.Default : _availableCursorTypes[0];
+            return Enum.IsDefined(cursorType) ? cursorType : CursorType.Default;
         }
 
         private static TextHorizontalAlignment NormalizeTextHorizontalAlignment(TextHorizontalAlignment alignment)

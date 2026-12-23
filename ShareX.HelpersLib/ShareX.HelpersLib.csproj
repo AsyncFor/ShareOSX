@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>$(ShareXTargetFramework)</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
     <OutputType>Library</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -10,20 +11,10 @@
     <PackageReference Include="SkiaSharp" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Existing Windows printing and shell icon interop still require System.Drawing.Common. -->
-    <FrameworkReference Include="Microsoft.WindowsDesktop.App" Condition="'$(ShareXTargetOS)' == 'windows'" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ShareX.Avalonia\ShareX.Avalonia.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
-    <!-- Win32 code. MacOS\NativeMethods.MacOS.cs declares what shared code can use instead. -->
-    <Compile Remove="Native\NativeMethods.cs;Native\NativeMethods_Helpers.cs;Native\DisplayConfigHelper.cs" />
-    <Compile Remove="Native\WindowsNativeWindow.cs;Native\WindowsTrayIcon.cs;Native\WindowsPrintInterop.cs;Native\TaskbarManager.cs" />
-    <Compile Remove="Helpers\WindowsImageInterop.cs;Helpers\WindowsClipboard.cs;Helpers\RegistryHelpers.cs" />
-    <Compile Remove="Native\WindowInfo.cs;CursorData.cs;DWMManager.cs;DesktopIconManager.cs;TimerResolutionManager.cs" />
-    <Compile Remove="Helpers\ShortcutHelpers.cs;Helpers\AuthenticodeSignatureVerifier.cs;Cryptographic\DPAPI.cs" />
-    <Compile Remove="Input\WindowsHotkeyHost.cs;Input\InputManager.cs;Printer\WindowsPrintDialog.cs" />
+    <ProjectReference Include="..\ShareX.Platform\ShareX.Platform.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Update="Localization\Strings.resx">

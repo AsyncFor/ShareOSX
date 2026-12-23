@@ -53,18 +53,6 @@ namespace ShareX.HelpersLib
         public const int mp3_min = 0;
         public const int mp3_max = 9;
 
-        public static string ExecutableName
-        {
-            get
-            {
-#if WINDOWS
-                return "ffmpeg.exe";
-#else
-                return "ffmpeg";
-#endif
-            }
-        }
-
         public delegate void EncodeStartedEventHandler();
         public event EncodeStartedEventHandler EncodeStarted;
 
@@ -91,20 +79,6 @@ namespace ShareX.HelpersLib
             ErrorDataReceived += FFmpeg_DataReceived;
         }
 
-        // Apps started from Finder get a minimal PATH, so the usual package manager locations are checked first.
-        // Windows only ever uses the configured or bundled ffmpeg.exe, so nothing is searched there.
-        public static string FindInstalled()
-        {
-#if WINDOWS
-            return null;
-#else
-            string[] directories = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
-                .. (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)];
-
-            return directories.Select(directory => Path.Combine(directory, ExecutableName)).FirstOrDefault(File.Exists);
-#endif
-        }
-
         public bool Run(string args)
         {
             return Run(FFmpegPath, args);
@@ -112,7 +86,9 @@ namespace ShareX.HelpersLib
 
         protected bool Run(string path, string args)
         {
-            if (!IsExecutable(path))
+            // Only run a program: ffmpeg.exe on Windows, an extensionless ffmpeg elsewhere. Not a script or a missing file.
+            string extension = Path.GetExtension(path);
+            if (!File.Exists(path) || (extension.Length > 0 && !string.Equals(extension, ".exe", StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
@@ -126,17 +102,6 @@ namespace ShareX.HelpersLib
                 OutputBoxWindowIntegration.Show(Output.ToString(), Localization.Strings.FFmpegCLIManager_Error_title, true);
             }
             return result;
-        }
-
-        private static bool IsExecutable(string path)
-        {
-#if WINDOWS
-            return string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase);
-#else
-            const UnixFileMode executeModes = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
-
-            return !OperatingSystem.IsWindows() && File.Exists(path) && (File.GetUnixFileMode(path) & executeModes) != 0;
-#endif
         }
 
         public override void Close()
@@ -263,7 +228,6 @@ namespace ShareX.HelpersLib
             return videoInfo;
         }
 
-#if WINDOWS
         public DirectShowDevices GetDirectShowDevices()
         {
             DirectShowDevices devices = new DirectShowDevices();
@@ -316,7 +280,6 @@ namespace ShareX.HelpersLib
 
             return devices;
         }
-#endif
 
         public void ConcatenateVideos(string[] inputFiles, string outputFile, bool autoDeleteInputFiles = false)
         {

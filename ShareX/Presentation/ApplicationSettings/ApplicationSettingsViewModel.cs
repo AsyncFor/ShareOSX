@@ -31,6 +31,7 @@ using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
 using ShareX.Localization;
+using ShareX.Platform;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -78,8 +79,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
     public ObservableCollection<SettingsNavigationItem> NavigationItems { get; private set; } = [];
     public ObservableCollection<ClipboardFormatItem> ClipboardFormats { get; private set; } = [];
     public IReadOnlyList<LanguageOption> LanguageOptions { get; } = CreateLanguageOptions();
-    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } =
-        CreateEnumOptions<HotkeyType>().Where(x => x.Value.IsSupported()).ToArray();
+    public IReadOnlyList<EnumOption<HotkeyType>> HotkeyTypeOptions { get; } = CreateEnumOptions<HotkeyType>();
     public IReadOnlyList<EnumOption<UpdateChannel>> UpdateChannelOptions { get; } = CreateEnumOptions<UpdateChannel>();
     public IReadOnlyList<EnumOption<TaskViewMode>> TaskViewModeOptions { get; } = CreateEnumOptions<TaskViewMode>();
     public IReadOnlyList<EnumOption<ImagePreviewVisibility>> ImagePreviewOptions { get; } = CreateEnumOptions<ImagePreviewVisibility>();
@@ -167,16 +167,30 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         }
     }
 
-    public bool ShellIntegrationVisible => WindowsIntegrationVisible && IntegrationHelpers.IsShellIntegrationSupported;
-#if MACOS
-    public string TaskbarProgressText => Strings.ApplicationSettingsWindow_ShowProgressInDock;
-    public string SkipPrintDialogText => Strings.ApplicationSettingsWindow_DontShowPrintDialog;
-#else
-    public string TaskbarProgressText => Strings.ApplicationSettingsWindow_ShowProgressInTaskbarButton;
-    public string SkipPrintDialogText => Strings.ApplicationSettingsWindow_DontShowWindowsPrintDialog;
-#endif
-    public bool IsWindows => OperatingSystem.IsWindows();
-    public bool IsMacOS => OperatingSystem.IsMacOS();
+    public string SystemIntegrationTitle => PlatformServices.Current.Info.IsWindows
+        ? Strings.ApplicationSettingsWindow_Windows
+        : Strings.ApplicationSettingsWindow_Integration;
+    public string UploadContextMenuText => PlatformServices.Current.Info.IsWindows
+        ? Strings.ApplicationSettingsWindow_ShowUploadWithShareXButtonInWindowsExplorerContextMenu
+        : Strings.ApplicationSettingsWindow_ShowUploadInFileManager;
+    public string EditContextMenuText => PlatformServices.Current.Info.IsWindows
+        ? Strings.ApplicationSettingsWindow_ShowEditWithShareXButtonInWindowsExplorerContextMenu
+        : Strings.ApplicationSettingsWindow_ShowEditInFileManager;
+    public string EditPhotoEditorContextMenuText => PlatformServices.Current.Info.IsWindows
+        ? Strings.ApplicationSettingsWindow_ShowEditWithShareXPhotoEditorButtonInWindowsExplorerContextMenu
+        : Strings.ApplicationSettingsWindow_ShowPhotoEditorInFileManager;
+    public bool ShellIntegrationSupported => PlatformServices.Current.ShellIntegration.Support.IsSupported;
+    public string? ShellIntegrationUnsupportedReason => PlatformServices.Current.ShellIntegration.Support.Reason;
+    public bool SendToSupported => PlatformServices.Current.ShellIntegration.SendToSupport.IsSupported;
+    public string? SendToUnsupportedReason => PlatformServices.Current.ShellIntegration.SendToSupport.Reason;
+    private FeatureSupport BrowserHostSupport => PlatformServices.Current.ShellIntegration.BrowserHostSupport.IsSupported
+        ? PlatformServices.Current.ApplicationLaunch.Support
+        : PlatformServices.Current.ShellIntegration.BrowserHostSupport;
+    public bool BrowserHostSupported => BrowserHostSupport.IsSupported;
+    public string? BrowserHostUnsupportedReason => BrowserHostSupport.Reason;
+    public bool ChromeExtensionInstallEnabled => BrowserHostSupported && ChromeExtensionSupport;
+    public bool FirefoxAddonInstallEnabled => BrowserHostSupported && FirefoxAddonSupport;
+    public bool PrintDialogSupported => PlatformServices.Current.Printing.DialogSupport.IsSupported;
 
     public bool SteamIntegrationVisible
     {
@@ -441,6 +455,9 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         set { if (value != null) SetSetting(Settings.TrayMiddleClickAction, value.Value, x => Settings.TrayMiddleClickAction = x); }
     }
 
+    public bool TrayMiddleClickSupported => PlatformServices.Current.Tray.MiddleClickSupport.IsSupported;
+    public string? TrayMiddleClickReason => TrayMiddleClickSupported ? null : Strings.ApplicationSettingsWindow_TrayMiddleClickUnavailable;
+
     public bool AutoCheckUpdate
     {
         get => Settings.AutoCheckUpdate;
@@ -487,6 +504,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
     public bool StartWithWindowsEnabled { get => _startWithWindowsEnabled; private set => SetField(ref _startWithWindowsEnabled, value); }
     public string StartWithWindowsText { get => _startWithWindowsText; private set => SetField(ref _startWithWindowsText, value); }
+    public string? StartupUnsupportedReason => PlatformServices.Current.Startup.Support.Reason;
 
     public bool ShellContextMenu
     {
@@ -541,8 +559,10 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         get => _chromeExtensionSupport;
         set
         {
+            if (!BrowserHostSupported) return;
             if (SetField(ref _chromeExtensionSupport, value))
             {
+                OnPropertyChanged(nameof(ChromeExtensionInstallEnabled));
                 InvokeOnMainThread(() => IntegrationHelpers.CreateChromeExtensionSupport(value));
             }
         }
@@ -553,8 +573,10 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         get => _firefoxAddonSupport;
         set
         {
+            if (!BrowserHostSupported) return;
             if (SetField(ref _firefoxAddonSupport, value))
             {
+                OnPropertyChanged(nameof(FirefoxAddonInstallEnabled));
                 InvokeOnMainThread(() => IntegrationHelpers.CreateFirefoxAddonSupport(value));
             }
         }
@@ -736,7 +758,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         }
     }
 
-    public bool DefaultPrinterOverrideVisible => !Settings.PrintSettings.ShowPrintDialog;
+    public bool DefaultPrinterOverrideVisible => !PrintDialogSupported || !Settings.PrintSettings.ShowPrintDialog;
     public string DefaultPrinterOverride { get => Settings.PrintSettings.DefaultPrinterOverride; set => SetSetting(Settings.PrintSettings.DefaultPrinterOverride, value, x => Settings.PrintSettings.DefaultPrinterOverride = x); }
 
     public EnumOption<ProxyMethod>? SelectedProxyMethod
@@ -881,23 +903,30 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
         }
     }
 
-    public void OpenChromeExtensionPage() => URLHelpers.OpenURL("https://chrome.google.com/webstore/detail/sharex/nlkoigbdolhchiicbonbihbphgamnaoc");
-    public void OpenFirefoxAddonPage() => URLHelpers.OpenURL("https://addons.mozilla.org/en-US/firefox/addon/sharex/");
+    public void OpenChromeExtensionPage()
+    {
+        if (ChromeExtensionInstallEnabled)
+            URLHelpers.OpenURL("https://chrome.google.com/webstore/detail/sharex/nlkoigbdolhchiicbonbihbphgamnaoc");
+    }
+
+    public void OpenFirefoxAddonPage()
+    {
+        if (FirefoxAddonInstallEnabled)
+            URLHelpers.OpenURL("https://addons.mozilla.org/en-US/firefox/addon/sharex/");
+    }
     public void OpenPersonalFolder() => FileHelpers.OpenFolder(PersonalFolderPreview);
     public void OpenScreenshotsFolder() => FileHelpers.OpenFolder(ScreenshotsFolderPreview);
 
     public void ShowImagePrintSettings(Avalonia.Controls.Window owner)
     {
-        InvokeOnMainThread(() =>
+        InvokeOnMainThread(async () =>
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check())
+            // Awaited: a portal capture must not block the UI thread (R46).
+            using Image? image = await TaskHelpers.GetScreenshot().CaptureActiveMonitorAsync();
+            if (image != null)
             {
-                return;
+                PrintWindowIntegration.Show(image, Settings.PrintSettings, true, owner);
             }
-#endif
-            using Image image = TaskHelpers.GetScreenshot().CaptureActiveMonitor();
-            PrintWindowIntegration.Show(image, Settings.PrintSettings, true, owner);
         });
     }
 
@@ -1077,26 +1106,30 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
 
     private void RefreshStartWithWindows()
     {
-#if MACOS
-        StartWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLogin;
-#else
-        StartWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_Text;
-#endif
+        StartWithWindowsText = PlatformServices.Current.Info.IsWindows
+            ? Strings.ApplicationSettingsForm_cbStartWithWindows_Text
+            : Strings.ApplicationSettingsWindow_RunAtSignIn;
         StartWithWindowsEnabled = false;
 
         try
         {
+            if (!PlatformServices.Current.Startup.Support.IsSupported)
+            {
+                _startWithWindows = false;
+                OnPropertyChanged(nameof(StartWithWindows));
+                return;
+            }
+
             StartupState state = InvokeOnMainThread(() => StartupManager.State);
             _startWithWindows = state == StartupState.Enabled || state == StartupState.EnabledByPolicy;
             OnPropertyChanged(nameof(StartWithWindows));
 
             if (state == StartupState.DisabledByUser)
             {
-#if MACOS
-                StartWithWindowsText = Strings.ApplicationSettingsWindow_StartAtLoginRequiresApproval;
-#else
-                StartWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text;
-#endif
+                if (PlatformServices.Current.Info.IsWindows)
+                {
+                    StartWithWindowsText = Strings.ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text;
+                }
             }
             else if (state == StartupState.DisabledByPolicy)
             {
@@ -1108,7 +1141,7 @@ public sealed class ApplicationSettingsViewModel : INotifyPropertyChanged, IDisp
             }
             else
             {
-                StartWithWindowsEnabled = StartupManager.IsSupported;
+                StartWithWindowsEnabled = true;
             }
         }
         catch (Exception e)

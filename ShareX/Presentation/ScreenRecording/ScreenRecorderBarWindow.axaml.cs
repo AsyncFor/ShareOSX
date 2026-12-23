@@ -33,17 +33,13 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
-using ShareX.AvaloniaUI.Integration;
-#if !WINDOWS
-using ShareX.AvaloniaUI.MacOS;
-#endif
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Icons;
 using ShareX.Localization;
 using ShareX.ScreenCaptureLib;
-using ShareX.ScreenRecordingLib;
 using ShareX.Tools;
+using ShareX.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -68,11 +64,11 @@ internal partial class ScreenRecorderBarWindow : Window
     private bool _closed;
 
     public DrawingRectangle RecordingRegion { get; private set; }
-    public IntPtr CaptureWindow { get; }
+    public long CaptureWindow { get; }
     private TaskSettingsCapture Capture => _draft.Capture;
 
     /// <param name="native">False for the FFmpeg recorder, which hides the audio, camera and bitrate settings it does not use.</param>
-    public ScreenRecorderBarWindow(TaskSettings settings, DrawingRectangle region, IntPtr window, bool gif, bool native, bool evenSize)
+    public ScreenRecorderBarWindow(TaskSettings settings, DrawingRectangle region, long window, bool gif, bool native, bool evenSize)
     {
         InitializeComponent();
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
@@ -90,21 +86,15 @@ internal partial class ScreenRecorderBarWindow : Window
         {
             AddSource(Strings.ScreenRecorderBar_SystemAudio, AppIcons.Volume,
                 () => Capture.ScreenRecordSystemAudio, value => Capture.ScreenRecordSystemAudio = value,
-#if WINDOWS
                 () => Capture.ScreenRecordSystemAudioDeviceId, value => Capture.ScreenRecordSystemAudioDeviceId = value,
-                () => AudioCaptureDevices.GetSystemAudioDevices().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(),
-#else
-                // macOS records one system mix, so the default entry is the only choice.
-                () => "", _ => { },
-                () => [],
-#endif
-                () => AudioCaptureDevices.GetDefaultSystemAudioDevice()?.Name,
+                () => PlatformServices.Current.NativeScreenRecorder.GetSystemAudioDevices().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(),
+                () => PlatformServices.Current.NativeScreenRecorder.GetDefaultSystemAudioDevice()?.Name,
                 Strings.TaskSettingsWindow_NativeRecorderDefaultSystemAudioDevice, Strings.TaskSettingsWindow_NativeRecorderUnavailableSystemAudioDevice);
             AddSource(Strings.ScreenRecorderBar_Microphone, AppIcons.Microphone,
                 () => Capture.ScreenRecordMicrophone, value => Capture.ScreenRecordMicrophone = value,
                 () => Capture.ScreenRecordMicrophoneDeviceId, value => Capture.ScreenRecordMicrophoneDeviceId = value,
-                () => AudioCaptureDevices.GetMicrophones().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(),
-                () => AudioCaptureDevices.GetDefaultMicrophone()?.Name,
+                () => PlatformServices.Current.NativeScreenRecorder.GetMicrophones().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(),
+                () => PlatformServices.Current.NativeScreenRecorder.GetDefaultMicrophone()?.Name,
                 Strings.TaskSettingsWindow_NativeRecorderDefaultMicrophone, Strings.TaskSettingsWindow_NativeRecorderUnavailableMicrophone);
         }
         if (native)
@@ -112,7 +102,7 @@ internal partial class ScreenRecorderBarWindow : Window
             _cameraSource = AddSource(Strings.ScreenRecorderBar_Camera, AppIcons.Webcam,
                 () => Capture.ScreenRecordCamera, value => Capture.ScreenRecordCamera = value,
                 () => Capture.ScreenRecordCameraDeviceId, value => Capture.ScreenRecordCameraDeviceId = value,
-                () => CameraCaptureDevices.GetCameras().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(), null,
+                () => PlatformServices.Current.NativeScreenRecorder.GetCameras().Select(device => new DeviceChoice(device.Id, device.Name)).ToArray(), null,
                 Strings.TaskSettingsWindow_NativeRecorderCamera_DefaultDevice, Strings.TaskSettingsWindow_NativeRecorderCamera_UnavailableDevice);
         }
 
@@ -130,18 +120,12 @@ internal partial class ScreenRecorderBarWindow : Window
         Deactivated += (_, _) => ClosePanel();
         Opened += (_, _) =>
         {
-#if WINDOWS
             IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (handle != IntPtr.Zero)
             {
-                WindowInfo info = new(handle);
-                info.ExStyle |= WindowStyles.WS_EX_TOOLWINDOW;
+                // A tool window: no taskbar button and out of Alt+Tab.
+                PlatformServices.Current.Windows.SetOverlayStyle(handle, clickThrough: false);
             }
-#else
-            // The region outline is above normal topmost windows, so the bar needs a matching level.
-            IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (handle != IntPtr.Zero) MacOSNative.PinWindow(handle, true);
-#endif
             ShowRegion();
             Dispatcher.UIThread.Post(PositionNearRegion, DispatcherPriority.Loaded);
         };
@@ -168,19 +152,15 @@ internal partial class ScreenRecorderBarWindow : Window
         if (_closed) return;
         foreach (Source source in _sources) RefreshSource(source);
         if (!ValidateSources()) return;
-        if (CaptureWindow != IntPtr.Zero)
+        if (CaptureWindow != 0)
         {
-            WindowInfo target = new(CaptureWindow);
+            PlatformWindow? target = PlatformServices.Current.Windows.GetWindows().FirstOrDefault(window => window.Handle == CaptureWindow);
             // The window may have moved or resized while its settings were being edited.
-            DrawingRectangle rect = target.Rectangle;
+            DrawingRectangle rect = target == null ? DrawingRectangle.Empty
+                : new DrawingRectangle(target.Bounds.X, target.Bounds.Y, target.Bounds.Width, target.Bounds.Height);
             // FFmpeg's gdigrab rejects areas outside the desktop, so clip like StartRecording does.
             if (!_native) rect = DrawingRectangle.Intersect(rect, CaptureHelpers.GetScreenBounds());
-            bool unavailable = !target.IsVisible || !rect.IsValid();
-#if WINDOWS
-            // On macOS a minimized window is already reported as not visible.
-            unavailable |= target.IsMinimized;
-#endif
-            if (unavailable)
+            if (target == null || target.IsMinimized || !rect.IsValid())
             {
                 ShowError(Strings.ScreenRecorderBar_TargetUnavailable);
                 return;
@@ -487,17 +467,12 @@ internal partial class ScreenRecorderBarWindow : Window
         _regionWindow.FindControl<RecordingRegionBorder>("RegionBorder")!.AccentBrush = Brushes.Goldenrod;
         _regionWindow.Show();
         // Keep the outline behind the interactive bar when the windows overlap.
-#if WINDOWS
         IntPtr barHandle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         IntPtr regionHandle = _regionWindow.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (barHandle != IntPtr.Zero && regionHandle != IntPtr.Zero)
         {
-            NativeMethods.SetWindowPos(regionHandle, barHandle, 0, 0, 0, 0,
-                SetWindowPosFlags.SWP_NOMOVE | SetWindowPosFlags.SWP_NOSIZE | SetWindowPosFlags.SWP_NOACTIVATE);
+            PlatformServices.Current.Windows.PlaceBelow(regionHandle, barHandle);
         }
-#else
-        Activate();
-#endif
     }
 
     private void ShowPanel(string id, string title, Func<Control> build)
@@ -527,43 +502,37 @@ internal partial class ScreenRecorderBarWindow : Window
     private void PositionNearRegion()
     {
         if (_closed || !IsVisible) return;
-        var screen = Screens.ScreenFromPixels(new PixelRect(RecordingRegion.X, RecordingRegion.Y, RecordingRegion.Width, RecordingRegion.Height)) ?? Screens.Primary;
+        var screen = Screens.ScreenFromBounds(new PixelRect(RecordingRegion.X, RecordingRegion.Y, RecordingRegion.Width, RecordingRegion.Height)) ?? Screens.Primary;
         if (screen == null) return;
-        PixelRect work = screen.GetPixelWorkingArea();
-        double scaling = screen.GetPixelScaling();
+        PixelRect work = screen.WorkingArea;
+        double scaling = screen.Scaling;
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
         int height = (int)Math.Ceiling(Bounds.Height * scaling);
         int gap = (int)Math.Ceiling(8 * scaling);
         int top = RecordingRegion.Top - height - gap;
-        if (top < work.Y)
-        {
-            int below = RecordingRegion.Bottom + gap;
-            // macOS keeps the bar outside the region if there is room below it. Otherwise,
-            // regions at the screen's top edge keep the bar just inside that edge.
-            top = OperatingSystem.IsMacOS() && below + height <= work.Bottom ? below : Math.Max(RecordingRegion.Top, work.Y) + gap;
-        }
+        // Regions at the screen's top edge keep the bar just inside that edge.
+        if (top < work.Y) top = Math.Max(RecordingRegion.Top, work.Y) + gap;
         int left = Math.Max(RecordingRegion.Left, work.X);
         int right = Math.Min(RecordingRegion.Right, work.Right);
         if (right <= left) { left = work.X; right = work.Right; }
-        this.SetPixelPosition(new PixelPoint(left + (right - left - width) / 2, top));
+        Position = new PixelPoint(left + (right - left - width) / 2, top);
         ClampToScreen();
     }
 
     private void ClampToScreen()
     {
         if (_closed || !IsVisible) return;
-        PixelPoint position = this.GetPixelPosition();
-        var screen = Screens.ScreenFromPixel(position) ?? Screens.Primary;
+        var screen = Screens.ScreenFromPoint(Position) ?? Screens.Primary;
         if (screen == null) return;
-        PixelRect work = screen.GetPixelWorkingArea();
-        double scaling = screen.GetPixelScaling();
+        PixelRect work = screen.WorkingArea;
+        double scaling = screen.Scaling;
         MaxWidth = Math.Max(280, work.Width / scaling - 16);
         PanelScroll.MaxHeight = Math.Max(100, work.Height / scaling - Toolbar.Bounds.Height - 110);
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
         int height = (int)Math.Ceiling(Bounds.Height * scaling);
-        PixelPoint clamped = new(Math.Clamp(position.X, work.X, Math.Max(work.X, work.Right - width)),
-            Math.Clamp(position.Y, work.Y, Math.Max(work.Y, work.Bottom - height)));
-        if (clamped != position) this.SetPixelPosition(clamped);
+        PixelPoint clamped = new(Math.Clamp(Position.X, work.X, Math.Max(work.X, work.Right - width)),
+            Math.Clamp(Position.Y, work.Y, Math.Max(work.Y, work.Bottom - height)));
+        if (clamped != Position) Position = clamped;
     }
 
     private Control SplitControl(string label, string icon, bool enabled, Action<bool> changed, Action open) =>

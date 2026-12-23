@@ -25,54 +25,33 @@
 
 #nullable enable
 
+using ShareX.AvaloniaUI.Windows;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-#if WINDOWS
 using Avalonia.Threading;
 using ShareX.HelpersLib;
+using ShareX.Platform;
 using System;
-using System.Runtime.InteropServices;
-#else
-using Avalonia.Media;
-using ShareX.AvaloniaUI.Integration;
-using ShareX.AvaloniaUI.MacOS;
-using System;
-#endif
 using DrawingRectangle = System.Drawing.Rectangle;
 
 namespace ShareX.ScreenCaptureLib;
 
-/// <summary>A click-through frame drawn around, never over, a rectangle given in desktop pixels.</summary>
 public partial class ScrollingCaptureRegionWindow : Window
 {
-#if WINDOWS
     private const int BorderPixels = 1;
-    private const int RegionDiff = 4;
 
     private readonly int _frameWidth;
     private readonly int _frameHeight;
     private readonly PixelPoint _initialPosition;
     private double _windowScaling = 1;
-#else
-    // The line is one point wide, which is two pixels on a Retina display.
-    internal static int BorderPixels => (int)Math.Ceiling(DesktopCoordinates.Scale);
-
-    private RecordingRegionBorder RegionFrame => (RecordingRegionBorder)Content!;
-    private DrawingRectangle _region;
-#endif
+    private bool _closed;
 
     public ScrollingCaptureRegionWindow()
         : this(new DrawingRectangle(0, 0, 640, 420))
     {
     }
 
-    private void InitializeComponent()
-    {
-        AvaloniaXamlLoader.Load(this);
-    }
-
-#if WINDOWS
     public ScrollingCaptureRegionWindow(DrawingRectangle regionRectangle)
     {
         _frameWidth = regionRectangle.Width + BorderPixels * 2;
@@ -86,10 +65,18 @@ public partial class ScrollingCaptureRegionWindow : Window
         ConfigureGeometry(1);
 
         Opened += OnOpened;
+        ScalingChanged += OnScalingChanged;
+        Closed += (_, _) => _closed = true;
+    }
+
+    private void InitializeComponent()
+    {
+        AvaloniaXamlLoader.Load(this);
     }
 
     private void OnOpened(object? sender, EventArgs e)
     {
+        if (_closed) return;
         ConfigureGeometry(GetScreenScaling());
         Helpers.EnsureWindowPosition(this, _initialPosition.X, _initialPosition.Y);
         ApplyClickThroughToolWindowStyle();
@@ -99,133 +86,38 @@ public partial class ScrollingCaptureRegionWindow : Window
 
     private void ConfigureGeometry(double scaling)
     {
-        _windowScaling = Math.Max(0.5, scaling);
-        Width = _frameWidth / _windowScaling;
-        Height = _frameHeight / _windowScaling;
+        if (_closed) return;
+        _windowScaling = FrameWindowShape.NormalizeScaling(scaling);
+        var size = FrameWindowShape.GetLogicalSize(_frameWidth, _frameHeight, _windowScaling);
+        Width = size.Width;
+        Height = size.Height;
     }
 
+    private void OnScalingChanged(object? sender, EventArgs e)
+    {
+        if (_closed) return;
+        ConfigureGeometry(GetScreenScaling());
+        Dispatcher.UIThread.Post(ApplyNativeFrameRegion, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// The scale of the screen the frame starts on (ShareX #8894), in window position units: device pixels per point on Windows
+    /// and Linux, 1 on macOS where windows are placed in points.
+    /// </summary>
     private double GetScreenScaling()
     {
-        return Screens.ScreenFromPoint(_initialPosition)?.Scaling ?? Screens.Primary?.Scaling ?? 1;
+        double scaling = Screens.ScreenFromPoint(_initialPosition)?.Scaling ?? Screens.Primary?.Scaling ?? 1;
+        return WindowScaling.GetPositionScaling(scaling);
     }
 
     private void ApplyClickThroughToolWindowStyle()
     {
-        IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (handle == IntPtr.Zero)
-        {
-            return;
-        }
-
-        WindowInfo info = new(handle);
-        info.ExStyle |= WindowStyles.WS_EX_TRANSPARENT | WindowStyles.WS_EX_TOOLWINDOW;
+        FrameWindowShape.SetOverlayStyle(this, clickThrough: true);
     }
 
     private void ApplyNativeFrameRegion()
     {
-        IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (handle == IntPtr.Zero)
-        {
-            return;
-        }
-
-        IntPtr frameRegion = CreateRectRgn(0, 0, _frameWidth, _frameHeight);
-        IntPtr apertureRegion = CreateRectRgn(
-            BorderPixels,
-            BorderPixels,
-            _frameWidth - BorderPixels,
-            _frameHeight - BorderPixels);
-
-        if (frameRegion == IntPtr.Zero || apertureRegion == IntPtr.Zero)
-        {
-            DeleteRegion(frameRegion);
-            DeleteRegion(apertureRegion);
-            return;
-        }
-
-        CombineRgn(frameRegion, frameRegion, apertureRegion, RegionDiff);
-        DeleteObject(apertureRegion);
-
-        if (SetWindowRgn(handle, frameRegion, true) == 0)
-        {
-            DeleteObject(frameRegion);
-        }
+        if (_closed) return;
+        FrameWindowShape.Apply(this, FrameWindowShape.Create(new PlatformRectangle(0, 0, _frameWidth, _frameHeight), BorderPixels));
     }
-
-    private static void DeleteRegion(IntPtr region)
-    {
-        if (region != IntPtr.Zero)
-        {
-            DeleteObject(region);
-        }
-    }
-
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
-
-    [DllImport("gdi32.dll")]
-    private static extern int CombineRgn(IntPtr destination, IntPtr source1, IntPtr source2, int combineMode);
-
-    [DllImport("gdi32.dll")]
-    private static extern bool DeleteObject(IntPtr handle);
-
-    [DllImport("user32.dll")]
-    private static extern int SetWindowRgn(IntPtr windowHandle, IntPtr regionHandle, bool redraw);
-#else
-    public ScrollingCaptureRegionWindow(DrawingRectangle regionRectangle)
-    {
-        InitializeComponent();
-        SetRegion(regionRectangle);
-
-        // Showing the window and moving it between displays can change its frame, level and pixel grid.
-        Opened += (_, _) => ApplyFrame();
-        ScalingChanged += (_, _) => ApplyFrame();
-    }
-
-    internal IBrush AccentBrush
-    {
-        set => RegionFrame.AccentBrush = value;
-    }
-
-    internal void SetRegion(DrawingRectangle region)
-    {
-        _region = region;
-        ApplyFrame();
-    }
-
-    private void ApplyFrame()
-    {
-        double scale = DesktopCoordinates.Scale;
-        double frameLeft = (_region.Left - BorderPixels) / scale;
-        double frameTop = (_region.Top - BorderPixels) / scale;
-        double frameRight = (_region.Right + BorderPixels) / scale;
-        double frameBottom = (_region.Bottom + BorderPixels) / scale;
-
-        // A window covers whole points, which can be more than the frame when the region starts or ends between them.
-        int left = (int)Math.Floor(frameLeft);
-        int top = (int)Math.Floor(frameTop);
-        int width = (int)Math.Ceiling(frameRight) - left;
-        int height = (int)Math.Ceiling(frameBottom) - top;
-
-        Position = new PixelPoint(left, top);
-        Width = width;
-        Height = height;
-
-        // The line is inset on the display's pixel grid, rounding away from the region.
-        double grid = RenderScaling;
-        double Inset(double points) => Math.Floor(points * grid) / grid;
-        RegionFrame.Margin = new Thickness(Inset(frameLeft - left), Inset(frameTop - top),
-            Inset(left + width - frameRight), Inset(top + height - frameBottom));
-
-        IntPtr handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (handle != IntPtr.Zero)
-        {
-            // Places the window exactly, then lowers it from the shielding level to one above the menu bar and Dock but below
-            // menus and tooltips, on all spaces.
-            MacOSNative.MakeOverlay(handle, left, top, width, height);
-            MacOSNative.PinWindow(handle, true);
-            MacOSNative.SetClickThrough(handle, true);
-        }
-    }
-#endif
 }

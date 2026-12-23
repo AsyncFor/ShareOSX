@@ -28,13 +28,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
-using ShareX.AvaloniaUI.Integration;
 using ShareX.HelpersLib;
 using ShareX.Localization;
 using ShareX.UploadersLib;
 using System;
-using System.Collections.Generic;
-using System.IO;
 
 namespace ShareX;
 
@@ -51,19 +48,32 @@ public static class MainWindowIntegration
     internal static ITrayIconService TrayIconService => _trayIconService ??
         throw new InvalidOperationException("The main window integration is not initialized.");
 
+    internal static void Prepare(ITrayIconService trayIconService)
+    {
+        RunOnUiThread(() =>
+        {
+            if (_trayIconService != null) _trayIconService.RightButtonUp -= ActivateWelcome;
+            _trayIconService = trayIconService;
+            if (_window == null) _trayIconService.RightButtonUp += ActivateWelcome;
+        });
+    }
+
+    private static void ActivateWelcome() => RunOnUiThread(() =>
+    {
+        if (!ApplicationLifecycle.IsClosing) StartScreenWindow.ActivateCurrent();
+    });
+
     internal static void Initialize(ITrayIconService trayIconService, bool show)
     {
         RunOnUiThread(() =>
         {
+            if (ApplicationLifecycle.IsClosing) return;
             if (_window == null)
             {
+                if (_trayIconService != null) _trayIconService.RightButtonUp -= ActivateWelcome;
                 _trayIconService = trayIconService;
                 MainWindow window = new MainWindow(trayIconService);
                 _window = window;
-
-                // Raised by macOS for Dock icon clicks.
-                AvaloniaBootstrapper.Reopened -= Activate;
-                AvaloniaBootstrapper.Reopened += Activate;
 
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
@@ -91,34 +101,12 @@ public static class MainWindowIntegration
         });
     }
 
-    internal static void OpenFiles(string[] files)
-    {
-        List<string> arguments = [];
-
-        foreach (string file in files)
-        {
-            // Settings files are imported, as the Windows file associations do. Uploading them could leak credentials.
-            string extension = Path.GetExtension(file);
-
-            if (extension.Equals(".sxcu", StringComparison.OrdinalIgnoreCase))
-            {
-                arguments.Add("-CustomUploader");
-            }
-            else if (extension.Equals(".sxie", StringComparison.OrdinalIgnoreCase))
-            {
-                arguments.Add("-ImageEffect");
-            }
-
-            arguments.Add(file);
-        }
-
-        SingleInstanceCommandRouter.ArgumentsReceived(arguments.ToArray());
-    }
-
     public static void Activate()
     {
         RunOnUiThread(() =>
         {
+            if (ApplicationLifecycle.IsClosing) return;
+            if (_window == null) StartScreenWindow.ActivateCurrent();
             _window?.ShowAndActivate();
             _isVisible = _window?.IsVisible == true;
         });
@@ -137,6 +125,8 @@ public static class MainWindowIntegration
     {
         RunOnUiThread(() =>
         {
+            if (_trayIconService != null) _trayIconService.RightButtonUp -= ActivateWelcome;
+            StartScreenWindow.CloseCurrent();
             _window?.CloseFromHost();
             _isVisible = false;
         });

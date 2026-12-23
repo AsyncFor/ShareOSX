@@ -23,26 +23,26 @@
 
 #endregion License Information (GPL v3)
 
+using ShareX.AvaloniaUI.Windows;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
-using ShareX.AvaloniaUI.Integration;
+using Avalonia.Threading;
 using ShareX.AvaloniaUI.Theming;
+using ShareX.Platform;
 using ShareX.Tools.Controls;
 using ShareX.Tools.Ruler;
-#if MACOS
-using ShareX.AvaloniaUI.MacOS;
-using ShareX.HelpersLib;
-#endif
 
 namespace ShareX.Tools;
 
 public partial class RulerWindow : Window
 {
     private RulerOverlayControl _overlay = null!;
+    private PixelRect? _captureBounds;
+    private bool _closed;
 
     public RulerWindow()
     {
@@ -50,15 +50,17 @@ public partial class RulerWindow : Window
         RequestedThemeVariant = ThemeManager.GetCurrentTheme();
         _overlay = this.FindControl<RulerOverlayControl>("RulerOverlay")!;
 
-        ConfigureOverlayAndCaptureScreen();
-
         KeyDown += OnKeyDown;
         AddHandler(PointerReleasedEvent, OnWindowPointerReleased);
         Opened += (_, _) =>
         {
+            if (_closed) return;
+            ApplyCaptureBounds();
             Activate();
             _overlay.Focus();
         };
+        ScalingChanged += (_, _) => Dispatcher.UIThread.Post(ApplyCaptureBounds, DispatcherPriority.Loaded);
+        Closed += (_, _) => _closed = true;
     }
 
     private void OnWindowPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -70,42 +72,39 @@ public partial class RulerWindow : Window
         }
     }
 
-    private void ConfigureOverlayAndCaptureScreen()
+    /// <summary>Captures before showing the overlay, including when the platform needs an asynchronous permission prompt.</summary>
+    public async Task ShowRulerAsync(CancellationToken cancellationToken = default)
     {
+        if (_closed) return;
         IReadOnlyList<Screen> screens = Screens.All;
         if (screens.Count == 0)
         {
             return;
         }
 
-#if MACOS
-        // One window cannot span displays with separate Spaces, so the ruler covers the display under the cursor.
-        System.Drawing.Point cursor = CaptureHelpers.GetCursorPosition();
-        screens = [Screens.ScreenFromPixel(new PixelPoint(cursor.X, cursor.Y)) ?? screens[0]];
-#endif
-
-        int left = screens.Min(screen => screen.GetPixelBounds().X);
-        int top = screens.Min(screen => screen.GetPixelBounds().Y);
-        int right = screens.Max(screen => screen.GetPixelBounds().Right);
-        int bottom = screens.Max(screen => screen.GetPixelBounds().Bottom);
+        int left = screens.Min(screen => screen.Bounds.X);
+        int top = screens.Min(screen => screen.Bounds.Y);
+        int right = screens.Max(screen => screen.Bounds.Right);
+        int bottom = screens.Max(screen => screen.Bounds.Bottom);
         PixelRect bounds = new(left, top, right - left, bottom - top);
-        double scaling = Screens.ScreenFromPixel(bounds.Position)?.GetPixelScaling() ?? screens[0].GetPixelScaling();
-
-        ScreenPixelBuffer screenPixelBuffer = ScreenPixelBuffer.Capture(bounds);
+        ScreenPixelBuffer screenPixelBuffer = await ScreenPixelBuffer.CaptureAsync(
+            PlatformServices.Current.ScreenCapture, bounds, cancellationToken);
+        if (_closed) return;
         _overlay.SetScreenPixelBuffer(screenPixelBuffer);
 
-        this.SetPixelPosition(bounds.Position);
+        _captureBounds = screenPixelBuffer.Bounds;
+        ApplyCaptureBounds();
+        Show();
+    }
+
+    private void ApplyCaptureBounds()
+    {
+        if (_closed || _captureBounds is not PixelRect bounds) return;
+        double scaling = WindowScaling.GetPositionScaling(RenderScaling);
+        Position = bounds.Position;
         Width = bounds.Width / scaling;
         Height = bounds.Height / scaling;
-
-#if MACOS
-        // AppKit keeps ordinary windows below the menu bar, so the native window is placed once it exists.
-        Opened += (_, _) =>
-        {
-            PixelRect points = DesktopCoordinates.FromPixels(bounds);
-            MacOSNative.MakeOverlay(TryGetPlatformHandle()!.Handle, points.X, points.Y, points.Width, points.Height);
-        };
-#endif
+        _overlay.InvalidateVisual();
     }
 
     private async Task CopyMeasurementAsync()

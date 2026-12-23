@@ -65,11 +65,6 @@ public sealed record RecordingOptions
     /// <summary>For MP4, reject a software video encoder rather than silently increasing CPU usage.</summary>
     public bool RequireHardwareEncoder { get; init; } = true;
     public TimeSpan Duration { get; init; }
-#if MACOS
-    /// <summary>ShareX's own windows are left out of desktop recordings, except these window server ids, such as the
-    /// mouse highlighter overlays. Read when capture starts.</summary>
-    public IReadOnlyCollection<uint> IncludedWindowIds { get; init; } = [];
-#endif
 
     internal bool IsGif => Path.GetExtension(OutputPath).Equals(".gif", StringComparison.OrdinalIgnoreCase);
     internal bool HasAudio => !IsGif && (CaptureSystemAudio || CaptureMicrophone);

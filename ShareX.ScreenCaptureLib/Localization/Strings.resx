@@ -58,6 +58,9 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="AutoCaptureWindow_CaptureUnavailable" xml:space="preserve">
+    <value>Screen capture is unavailable on this desktop.</value>
+  </data>
   <data name="BaseRegionForm_InitializeComponent_Region_capture" xml:space="preserve">
     <value>Region capture</value>
   </data>
@@ -365,6 +368,9 @@
   <data name="FFmpegOptionsWindow_Quality" xml:space="preserve">
     <value>Quality</value>
   </data>
+  <data name="FFmpegOptionsWindow_RecordingUnavailable" xml:space="preserve">
+    <value>Screen recording is unavailable on this desktop.</value>
+  </data>
   <data name="FFmpegOptionsWindow_Refresh_devices" xml:space="preserve">
     <value>Refresh devices</value>
   </data>
@@ -389,19 +395,6 @@
   <data name="FFmpegOptionsWindow_Source_DDA" xml:space="preserve">
     <value>Desktop capture (Desktop Duplication API)</value>
     <comment>Desktop capture using the Windows Desktop Duplication API. Preserve the API name; translate the surrounding label.</comment>
-  </data>
-  <data name="FFmpegOptionsWindow_Source_AVFoundation" xml:space="preserve">
-    <value>Screen capture (AVFoundation)</value>
-    <comment>Screen capture using the macOS AVFoundation framework. Keep AVFoundation unchanged.</comment>
-  </data>
-  <data name="FFmpegOptionsWindow_AVFoundation_devices_found" xml:space="preserve">
-    <value>AVFoundation devices found: {0}</value>
-  </data>
-  <data name="FFmpegOptionsWindow_AVFoundation_enumeration_failed" xml:space="preserve">
-    <value>FFmpeg could not list AVFoundation devices. Screen capture is still available.</value>
-  </data>
-  <data name="FFmpegOptionsWindow_Codec_VideoToolbox_hint" xml:space="preserve">
-    <value>Fast Apple hardware encoding with low CPU usage.</value>
   </data>
   <data name="FFmpegOptionsWindow_Source_GDI" xml:space="preserve">
     <value>Desktop capture (GDI)</value>
@@ -588,10 +581,10 @@
   <data name="ScrollingCaptureWindow_Title" xml:space="preserve">
     <value>ShareX - Scrolling capture</value>
   </data>
+  <data name="ScrollingCaptureWindow_Unavailable" xml:space="preserve">
+    <value>Scrolling capture with these options is unavailable on this desktop.</value>
+  </data>
   <data name="ScrollingCaptureWindow_Upload_Save" xml:space="preserve">
     <value>Upload / Save</value>
-  </data>
-  <data name="ScrollingCaptureManager_Accessibility_permission_required" xml:space="preserve">
-    <value>Scrolling capture needs the Accessibility permission to scroll other windows. Allow ShareX in System Settings &gt; Privacy &amp; Security &gt; Accessibility, then try again.</value>
   </data>
 </root>

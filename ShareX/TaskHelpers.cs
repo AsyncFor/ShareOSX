@@ -33,6 +33,7 @@ using ShareX.ImageEffectsLib;
 using ShareX.Localization;
 using ShareX.PhotoEditor.Integration;
 using ShareX.PixelEditor.Integration;
+using ShareX.Platform;
 using ShareX.Properties;
 using ShareX.ScreenCaptureLib;
 using ShareX.Tools;
@@ -79,13 +80,16 @@ namespace ShareX
         {
             if (job == HotkeyType.None) return;
 
-            if (!job.IsSupported())
+            DebugHelper.WriteLine("Executing: " + job.GetLocalizedDescription());
+
+            // Hotkeys, the command line and workflows can start a task the menus show as unavailable on this desktop.
+            FeatureSupport support = TaskFeatureSupport.Get(job, taskSettings ?? ApplicationState.DefaultTaskSettings);
+            if (!support.IsSupported)
             {
-                DebugHelper.WriteLine("Ignoring job that is not supported on this platform: " + job.GetLocalizedDescription());
+                DebugHelper.WriteLine($"Not available here: {job}. {support.Reason}");
+                ShowNotificationTip(support.Reason ?? job.GetLocalizedDescription(), job.GetLocalizedDescription());
                 return;
             }
-
-            DebugHelper.WriteLine("Executing: " + job.GetLocalizedDescription());
 
             TaskSettings safeTaskSettings = TaskSettings.GetSafeTaskSettings(taskSettings);
 
@@ -385,7 +389,6 @@ namespace ShareX
                 case HotkeyType.ClipboardViewer:
                     OpenClipboardViewer();
                     break;
-#if WINDOWS
                 case HotkeyType.BorderlessWindow:
                     OpenBorderlessWindow(safeTaskSettings);
                     break;
@@ -395,7 +398,6 @@ namespace ShareX
                 case HotkeyType.ActiveWindowTopMost:
                     MakeActiveWindowTopMost(safeTaskSettings);
                     break;
-#endif
                 case HotkeyType.InspectWindow:
                     OpenInspectWindow();
                     break;
@@ -802,33 +804,20 @@ namespace ShareX
                 taskSettings.ExternalPrograms = new List<ExternalProgram>();
             }
 
-#if WINDOWS
             AddExternalProgramFromRegistry(taskSettings, "Paint", "mspaint.exe");
             AddExternalProgramFromRegistry(taskSettings, "Paint.NET", "PaintDotNet.exe");
             AddExternalProgramFromRegistry(taskSettings, "Adobe Photoshop", "Photoshop.exe");
             AddExternalProgramFromRegistry(taskSettings, "IrfanView", "i_view32.exe");
             AddExternalProgramFromRegistry(taskSettings, "XnView", "xnview.exe");
-#else
-            AddExternalProgramFromApplications(taskSettings, "Preview", "/System/Applications/Preview.app");
-            AddExternalProgramFromApplications(taskSettings, "Adobe Photoshop", Directory.GetDirectories("/Applications", "Adobe Photoshop*")
-                .OrderByDescending(x => x)
-                .Select(x => Path.Combine(x, Path.GetFileName(x) + ".app"))
-                .ToArray());
-            AddExternalProgramFromApplications(taskSettings, "Affinity", "/Applications/Affinity.app",
-                "/Applications/Affinity Photo 2.app", "/Applications/Affinity Photo.app");
-            AddExternalProgramFromApplications(taskSettings, "Pixelmator Pro", "/Applications/Pixelmator Pro.app");
-            AddExternalProgramFromApplications(taskSettings, "GIMP", "/Applications/GIMP.app", "/Applications/GIMP-2.10.app");
-#endif
         }
 
-#if WINDOWS
         private static void AddExternalProgramFromRegistry(TaskSettings taskSettings, string name, string fileName)
         {
             if (!taskSettings.ExternalPrograms.Exists(x => x.Name == name))
             {
                 try
                 {
-                    string filePath = RegistryHelpers.SearchProgramPath(fileName);
+                    string filePath = PlatformServices.Current.Shell.FindProgram(fileName);
 
                     if (!string.IsNullOrEmpty(filePath))
                     {
@@ -842,25 +831,6 @@ namespace ShareX
                 }
             }
         }
-#else
-        private static void AddExternalProgramFromApplications(TaskSettings taskSettings, string name, params string[] applicationPaths)
-        {
-            if (!taskSettings.ExternalPrograms.Exists(x => x.Name == name))
-            {
-                string applicationPath = applicationPaths.FirstOrDefault(Directory.Exists);
-
-                if (applicationPath != null)
-                {
-                    // An application bundle is a folder, so it is started through open. -W waits for it to quit, like Windows actions do.
-                    ExternalProgram externalProgram = new ExternalProgram(name, "/usr/bin/open")
-                    {
-                        Args = $"-W -a \"{applicationPath}\" \"{CodeMenuEntryActions.input.ToPrefixString()}\""
-                    };
-                    taskSettings.ExternalPrograms.Add(externalProgram);
-                }
-            }
-        }
-#endif
 
         public static string HandleExistsFile(string folder, string fileName, TaskSettings taskSettings)
         {
@@ -904,11 +874,6 @@ namespace ShareX
         {
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
-#if MACOS
-            // The same command stops an active recording, which must keep working.
-            if (!ScreenRecordManager.IsRecording && !ScreenCapturePermission.Check()) return;
-
-#endif
             ScreenRecordManager.StartStopRecording(outputType, startMethod, taskSettings);
         }
 
@@ -929,10 +894,6 @@ namespace ShareX
 
         public static async Task OpenScrollingCapture(TaskSettings taskSettings = null)
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
             await ScrollingCaptureWindowIntegration.StartStopAsync(taskSettings.CaptureSettingsReference.ScrollingCaptureOptions,
@@ -1032,10 +993,6 @@ namespace ShareX
 
         public static async void OpenScreenColorPicker(TaskSettings taskSettings = null)
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
             ScreenColorPickerOptions options = taskSettings.ToolsSettingsReference.ScreenColorPickerOptions;
             ScreenColorPickerResult result = await ToolsIntegration.PickScreenColorAsync(options);
@@ -1264,7 +1221,7 @@ namespace ShareX
         {
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
-            if (!CheckFFmpeg(taskSettings))
+            if (!CheckFileMediaTools(taskSettings))
             {
                 return;
             }
@@ -1278,7 +1235,7 @@ namespace ShareX
             {
                 if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
-                if (!CheckFFmpeg(taskSettings))
+                if (!CheckFileMediaTools(taskSettings))
                 {
                     return;
                 }
@@ -1293,7 +1250,8 @@ namespace ShareX
             ToolsIntegration.ShowVideoConverterWindow(
                 taskSettings.ToolsSettingsReference.VideoConverterOptions,
                 (request, progress, cancellationToken) => RunVideoConversionAsync(ffmpegFilePath, request, progress, cancellationToken),
-                inputFilePath);
+                inputFilePath,
+                getSupport: () => FileMediaFeatureSupport.Get(ffmpegFilePath));
         }
 
         private static Task<VideoConversionResult> RunVideoConversionAsync(
@@ -1314,6 +1272,13 @@ namespace ShareX
 
                 ffmpeg.EncodeProgressChanged += percentage => progress.Report(percentage);
                 using CancellationTokenRegistration registration = cancellationToken.Register(ffmpeg.Close);
+                cancellationToken.ThrowIfCancellationRequested();
+                FeatureSupport support = FileMediaFeatureSupport.Get(ffmpegFilePath);
+                if (!support.IsSupported)
+                {
+                    return new VideoConversionResult(false, false, support.Reason);
+                }
+
                 bool succeeded = ffmpeg.Run(request.Arguments);
                 bool wasCancelled = cancellationToken.IsCancellationRequested || ffmpeg.StopRequested;
 
@@ -1374,18 +1339,22 @@ namespace ShareX
         public static void OpenVideoTrimmer(TaskSettings taskSettings = null, string inputFilePath = null)
         {
             taskSettings ??= TaskSettings.GetDefaultTaskSettings();
-            ToolsIntegration.ShowVideoTrimmerWindow(
-                taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath,
-                inputFilePath,
-                () => PlayNotificationSoundAsync(NotificationSound.ActionCompleted, taskSettings),
-                () => CheckFFmpeg(taskSettings) ? taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath : null);
+            // The system's video playback opens videos without FFmpeg, which is then resolved only to export.
+            if (PlatformServices.Current.VideoPlayback.Support.IsSupported || CheckFileMediaTools(taskSettings))
+            {
+                ToolsIntegration.ShowVideoTrimmerWindow(
+                    taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath,
+                    inputFilePath,
+                    () => PlayNotificationSoundAsync(NotificationSound.ActionCompleted, taskSettings),
+                    () => CheckFFmpeg(taskSettings) ? taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath : null);
+            }
         }
 
         public static void OpenVideoThumbnailer(TaskSettings taskSettings = null)
         {
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
-            if (!CheckFFmpeg(taskSettings))
+            if (!CheckFileMediaTools(taskSettings))
             {
                 return;
             }
@@ -1406,7 +1375,6 @@ namespace ShareX
                 });
         }
 
-#if WINDOWS
         public static void OpenBorderlessWindow(TaskSettings taskSettings = null)
         {
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
@@ -1425,9 +1393,9 @@ namespace ShareX
 
             try
             {
-                IntPtr handle = NativeMethods.GetForegroundWindow();
+                IntPtr handle = new IntPtr(PlatformServices.Current.Windows.GetActiveWindowHandle());
 
-                if (handle.ToInt32() > 0)
+                if (handle != IntPtr.Zero)
                 {
                     BorderlessWindowManager.ToggleBorderlessWindow(handle, taskSettings.ToolsSettings.BorderlessWindowSettings.ExcludeTaskbarArea);
 
@@ -1446,12 +1414,12 @@ namespace ShareX
 
             try
             {
-                IntPtr handle = NativeMethods.GetForegroundWindow();
+                IWindowManagementService windowManagement = PlatformServices.Current.WindowManagement;
+                long handle = PlatformServices.Current.Windows.GetActiveWindowHandle();
 
-                if (handle.ToInt32() > 0)
+                if (handle != 0 && windowManagement.GetDetails(handle)?.IsTopMost is bool topMost)
                 {
-                    WindowInfo windowInfo = new WindowInfo(handle);
-                    windowInfo.TopMost = !windowInfo.TopMost;
+                    windowManagement.SetTopMost(handle, !topMost);
 
                     PlayNotificationSoundAsync(NotificationSound.ActionCompleted, taskSettings);
                 }
@@ -1461,7 +1429,6 @@ namespace ShareX
                 e.ShowError();
             }
         }
-#endif
 
         public static void OpenInspectWindow()
         {
@@ -1578,8 +1545,8 @@ namespace ShareX
                     Bitmap bmp = skBitmap.Copy();
                     UploadImageOnUiThread(bmp, taskSettings);
                 },
-                CaptureRegionRequested = async () => await CaptureRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions),
-                CaptureFullscreenRequested = () => CaptureFullscreenImageAsync(taskSettings)
+                CaptureRegionRequested = async () => await RegionCaptureTasks.GetRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions),
+                CaptureFullscreenRequested = () => Task.FromResult(GetScreenshot(taskSettings).CaptureFullscreen())
             };
 
             SKBitmap skBitmapResult = null;
@@ -1677,8 +1644,8 @@ namespace ShareX
                     Bitmap copy = skBitmap.Copy();
                     InvokeOnUiThread(() => UploadManager.RunImageTask(copy, taskSettings));
                 },
-                CaptureRegion = async () => await CaptureRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions),
-                CaptureFullscreen = () => CaptureFullscreenImageAsync(taskSettings)
+                CaptureRegion = async () => await RegionCaptureTasks.GetRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions),
+                CaptureFullscreen = () => Task.FromResult(GetScreenshot(taskSettings).CaptureFullscreen())
             };
         }
 
@@ -1958,14 +1925,10 @@ namespace ShareX
 
         private static async Task<string[]> ScanQRCodeAsync(QRCodeScanMode mode, string filePath)
         {
-#if MACOS
-            if (mode == QRCodeScanMode.Screen && !ScreenCapturePermission.Check()) return null;
-
-#endif
             using Bitmap bitmap = mode switch
             {
-                QRCodeScanMode.Screen => new Screenshot().CaptureFullscreen(),
-                QRCodeScanMode.Region => await CaptureRegionImageAsync(
+                QRCodeScanMode.Screen => await new Screenshot().CaptureFullscreenAsync(),
+                QRCodeScanMode.Region => await RegionCaptureTasks.GetRegionImageAsync(
                     TaskSettings.GetDefaultTaskSettings().CaptureSettings.RegionCaptureOptions),
                 QRCodeScanMode.ImageFile when !string.IsNullOrWhiteSpace(filePath) => SkiaImageHelpers.LoadImage(filePath),
                 _ => null
@@ -2024,19 +1987,11 @@ namespace ShareX
 
         public static void OpenRuler(TaskSettings taskSettings = null)
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             ToolsIntegration.ShowRulerWindow();
         }
 
         public static void OpenClassicRuler(TaskSettings taskSettings = null)
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             taskSettings ??= ApplicationState.DefaultTaskSettings;
             RegionCaptureOptions options = taskSettings.CaptureSettings.RegionCaptureOptions;
 
@@ -2053,22 +2008,18 @@ namespace ShareX
                 DimAllExceptSelection = options.DimAllExceptSelection,
                 ShowCenterCrosshair = options.ShowCenterCrosshair,
                 ShowScreenCrosshair = options.ShowScreenCrosshair,
-                GetWindowRectangles = options.DetectWindows ? ignoredHandle =>
+                // Window snapping goes through the platform window service, as in region capture.
+                GetWindowRectangles = options.DetectWindows && PlatformServices.Current.Windows.Support.IsSupported ? ignoredHandle =>
                 {
-                    WindowsRectangleList windows = new WindowsRectangleList
-                    {
-                        IncludeChildWindows = options.DetectControls,
-                        Timeout = 5000
-                    };
+                    bool detectControls = options.DetectControls &&
+                        PlatformServices.Current.WindowManagement.GetSupport(WindowManagementFeature.ChildControls).IsSupported;
+                    // Enumerating child controls of a hung application can stall; give up after five seconds.
+                    using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-                    if (ignoredHandle != IntPtr.Zero)
-                    {
-                        windows.IgnoreHandleList.Add(ignoredHandle);
-                    }
-
-                    return windows.GetWindowInfoList().Select(window => window.Rectangle).ToList();
-                }
-                : null
+                    return PlatformServices.Current.Windows.GetSnapTargets(detectControls, ignoredHandle.ToInt64(), timeout.Token)
+                        .Select(target => new Rectangle(target.Bounds.X, target.Bounds.Y, target.Bounds.Width, target.Bounds.Height))
+                        .ToList();
+                } : null
             });
         }
 
@@ -2112,7 +2063,7 @@ namespace ShareX
                 options,
                 async () =>
                 {
-                    using Bitmap region = await CaptureRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
+                    using Bitmap region = await RegionCaptureTasks.GetRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
                     if (region == null)
                     {
                         return null;
@@ -2129,10 +2080,6 @@ namespace ShareX
         {
             if (taskSettings == null) taskSettings = TaskSettings.GetDefaultTaskSettings();
 
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             Bitmap bmp;
 
             if (autoHideMainWindow)
@@ -2143,7 +2090,7 @@ namespace ShareX
 
             try
             {
-                bmp = await CaptureRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
+                bmp = await RegionCaptureTasks.GetRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
             }
             finally
             {
@@ -2209,7 +2156,7 @@ namespace ShareX
                             },
                             async () =>
                             {
-                                using Bitmap region = await CaptureRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
+                                using Bitmap region = await RegionCaptureTasks.GetRegionImageAsync(taskSettings.CaptureSettings.RegionCaptureOptions);
                                 if (region == null)
                                 {
                                     return null;
@@ -2286,10 +2233,6 @@ namespace ShareX
             {
                 CaptureRegionAsync = async () =>
                 {
-#if MACOS
-                    if (!ScreenCapturePermission.Check()) return null;
-
-#endif
                     var selection = await RegionCaptureTasks.GetRegionImageWithRectangleAsync();
                     if (selection == null)
                     {
@@ -2352,10 +2295,6 @@ namespace ShareX
 
         public static async Task PinToScreenFromScreen(TaskSettings taskSettings = null)
         {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return;
-
-#endif
             var selection = await RegionCaptureTasks.GetRegionImageWithRectangleAsync();
             if (selection == null)
             {
@@ -2454,6 +2393,24 @@ namespace ShareX
             }
         }
 
+        /// <summary>
+        /// For the file video tools: the platform must support them (R41), then the usual FFmpeg checks apply. Used by the menu, hotkey,
+        /// command line and file-open paths alike.
+        /// </summary>
+        public static bool CheckFileMediaTools(TaskSettings taskSettings)
+        {
+            FeatureSupport support = PlatformServices.Current.ScreenRecording.GetFileMediaSupport(taskSettings.CaptureSettings.FFmpegOptions.FFmpegPath);
+
+            if (!support.IsSupported)
+            {
+                DebugHelper.WriteLine("Video tools unavailable: " + support.Reason);
+                MessageBox.Show(support.Reason, "ShareX - " + Strings.FFmpegIsMissing, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            return CheckFFmpeg(taskSettings);
+        }
+
         public static bool CheckFFmpeg(TaskSettings taskSettings)
         {
             if (!Environment.Is64BitOperatingSystem && !taskSettings.CaptureSettings.FFmpegOptions.OverrideCLIPath)
@@ -2468,12 +2425,8 @@ namespace ShareX
 
             if (!File.Exists(ffmpegPath))
             {
-                string message = Strings.FFmpegDoesNotExistAtTheFollowingPath + "\r\n" + ffmpegPath;
-#if MACOS
-                message += "\r\n\r\nbrew install ffmpeg";
-#endif
-
-                MessageBox.Show(message, "ShareX - " + Strings.FFmpegIsMissing, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(Strings.FFmpegDoesNotExistAtTheFollowingPath + "\r\n" + ffmpegPath,
+                    "ShareX - " + Strings.FFmpegIsMissing, MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
                 return false;
             }
@@ -2656,26 +2609,6 @@ namespace ShareX
                 HotkeyType.ExitShareX => AppIcons.Exit,
                 _ => AppIcons.Circle
             };
-        }
-
-        // Null when the selection is canceled, or when macOS does not allow capturing the screen.
-        private static Task<Bitmap> CaptureRegionImageAsync(RegionCaptureOptions options)
-        {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return Task.FromResult<Bitmap>(null);
-
-#endif
-            return RegionCaptureTasks.GetRegionImageAsync(options);
-        }
-
-        // Null when macOS does not allow capturing the screen.
-        private static Task<Bitmap> CaptureFullscreenImageAsync(TaskSettings taskSettings)
-        {
-#if MACOS
-            if (!ScreenCapturePermission.Check()) return Task.FromResult<Bitmap>(null);
-
-#endif
-            return Task.FromResult(GetScreenshot(taskSettings).CaptureFullscreen());
         }
 
         public static Screenshot GetScreenshot(TaskSettings taskSettings = null)

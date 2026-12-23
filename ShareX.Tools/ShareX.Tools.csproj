@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>$(ShareXTargetFramework)</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -16,17 +17,6 @@
     <PackageReference Include="SkiaSharp" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(ShareXTargetOS)' == 'windows'">
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" />
-    <PackageReference Include="Vortice.Direct3D11" />
-    <PackageReference Include="Vortice.DXGI" VersionOverride="3.8.3" />
-    <PackageReference Include="Vortice.MediaFoundation" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(ShareXTargetOS)' == 'macos'">
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\ShareX.Avalonia\ShareX.Avalonia.csproj" />
     <ProjectReference Include="..\ShareX.HelpersLib\ShareX.HelpersLib.csproj" />
@@ -36,6 +26,7 @@
   <ItemGroup>
     <Using Include="ShareX.AvaloniaUI.Imaging" />
     <Using Include="ShareX.Tools.Infrastructure" />
+    <InternalsVisibleTo Include="ShareX.Tools.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -52,5 +43,12 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Strings.resx</DependentUpon>
     </Compile>
+  </ItemGroup>
+  <!-- DirectML (GPU) in the Windows build; the CPU runtime with Linux and macOS natives elsewhere. Both share the managed API. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" />
+  </ItemGroup>
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win'))">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
   </ItemGroup>
 </Project>

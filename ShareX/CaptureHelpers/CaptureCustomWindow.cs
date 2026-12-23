@@ -29,22 +29,19 @@ using System;
 using MessageBox = ShareX.AvaloniaUI.MessageBox;
 using MessageBoxButtons = ShareX.AvaloniaUI.MessageBoxButtons;
 using MessageBoxIcon = ShareX.AvaloniaUI.MessageBoxIcon;
+using System.Threading.Tasks;
 
 namespace ShareX
 {
     public class CaptureCustomWindow : CaptureWindow
     {
-        protected override TaskMetadata Execute(TaskSettings taskSettings)
+        protected override async Task<TaskMetadata> ExecuteAsync(TaskSettings taskSettings)
         {
             string windowTitle = taskSettings.CaptureSettings.CaptureCustomWindow;
 
             if (!string.IsNullOrEmpty(windowTitle))
             {
-#if WINDOWS
-                IntPtr hWnd = NativeMethods.SearchWindow(windowTitle);
-#else
-                IntPtr hWnd = SearchWindow(windowTitle);
-#endif
+                IntPtr hWnd = CaptureHelpers.FindWindowByTitle(windowTitle);
 
                 if (hWnd == IntPtr.Zero)
                 {
@@ -54,40 +51,11 @@ namespace ShareX
                 {
                     WindowHandle = hWnd;
 
-                    return base.Execute(taskSettings);
+                    return await base.ExecuteAsync(taskSettings);
                 }
             }
 
             return null;
         }
-#if MACOS
-
-        // Window titles first, then application names. Titles are only readable with Screen Recording permission.
-        private static IntPtr SearchWindow(string windowTitle)
-        {
-            IntPtr titleMatch = IntPtr.Zero;
-            IntPtr applicationMatch = IntPtr.Zero;
-
-            NativeMethods.EnumWindows((handle, _) =>
-            {
-                if (NativeMethods.GetWindowText(handle)?.Contains(windowTitle, StringComparison.InvariantCultureIgnoreCase) == true)
-                {
-                    titleMatch = handle;
-                    return false;
-                }
-
-                // Applications keep hidden helper windows, which must not win over the one on screen.
-                if (applicationMatch == IntPtr.Zero && NativeMethods.IsWindowVisible(handle) &&
-                    NativeMethods.GetClassName(handle)?.Contains(windowTitle, StringComparison.InvariantCultureIgnoreCase) == true)
-                {
-                    applicationMatch = handle;
-                }
-
-                return true;
-            }, IntPtr.Zero);
-
-            return titleMatch != IntPtr.Zero ? titleMatch : applicationMatch;
-        }
-#endif
     }
 }

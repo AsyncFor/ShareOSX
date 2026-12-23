@@ -32,7 +32,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using ShareX.AvaloniaUI.Integration;
 using ShareX.AvaloniaUI.Theming;
 using ShareX.HelpersLib;
 using ShareX.Localization;
@@ -101,11 +100,11 @@ public partial class DragDropUploadWindow : Window
             return;
         }
 
-        PixelRect area = screen.GetPixelWorkingArea();
-        PixelSize size = PixelSize.FromSize(Bounds.Size, screen.GetPixelScaling());
+        PixelRect area = screen.WorkingArea;
+        PixelSize size = PixelSize.FromSize(Bounds.Size, screen.Scaling);
         int x = GetHorizontalPosition(_dropAlignment, area, size.Width, _dropOffset);
         int y = GetVerticalPosition(_dropAlignment, area, size.Height, _dropOffset);
-        this.SetPixelPosition(new PixelPoint(x, y));
+        Position = new PixelPoint(x, y);
     }
 
     private static int GetHorizontalPosition(DrawingContentAlignment alignment, PixelRect area, int width, int offset) => alignment switch
