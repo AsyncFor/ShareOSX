@@ -150,7 +150,7 @@ CI (`.github/workflows/platform.yml`) runs only when started by hand, usually th
 
 What is left before a cross-platform release:
 
-1. Keep `develop` merged in. Done on 4 November 2026 for v22.0.0, v22.1.0, the Photo Editor, the native Windows recorder and the video player; their Windows-only parts are behind platform services. Linux plays videos in the video player and trimmer through the distribution's GStreamer; macOS still previews frames with FFmpeg. Linux and macOS record with FFmpeg rather than the native recorder, and have no Photo Editor TIFF yet.
+1. Keep `develop` merged in. Done on 4 November 2026 for v22.0.0, v22.1.0, the Photo Editor, the native Windows recorder and the video player; their Windows-only parts are behind platform services. Linux plays videos in the video player and trimmer through the distribution's GStreamer; macOS still previews frames with FFmpeg. macOS 14 and later has its own native recorder; Linux and macOS 13 record with FFmpeg. Linux and macOS have no Photo Editor TIFF yet.
 2. Third round of macOS testing: [docs/20261008-macos-retest-round3-procedure.md](docs/20261008-macos-retest-round3-procedure.md).
 3. Apple Developer ID certificate and notarization key as repository secrets, so CI signs and notarizes `ShareX.app`.
 4. Desktop checks still open on Linux: sway and GNOME end-to-end flows (see the verification list in the roadmap).

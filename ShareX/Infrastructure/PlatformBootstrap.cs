@@ -28,6 +28,7 @@ using ShareX.Platform;
 using ShareX.Platform.Linux;
 using ShareX.Platform.MacOS;
 using ShareX.Platform.Windows;
+using ShareX.ScreenRecordingLib.MacOS;
 using System;
 
 namespace ShareX;
@@ -48,7 +49,7 @@ internal static class PlatformBootstrap
 
         if (OperatingSystem.IsMacOS())
         {
-            return new MacPlatformServices();
+            return new MacPlatformServices { NativeScreenRecorder = new MacNativeScreenRecorderService() };
         }
 
         if (OperatingSystem.IsLinux())

@@ -34,6 +34,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ShareX.AvaloniaUI.Controls;
 using ShareX.AvaloniaUI.Theming;
+using ShareX.AvaloniaUI.Windows;
 using ShareX.HelpersLib;
 using ShareX.Icons;
 using ShareX.Localization;
@@ -289,7 +290,7 @@ internal partial class ScreenRecorderBarWindow : Window
         Func<string> selected, Action<string> setSelected, Func<DeviceChoice[]> enumerate,
         Func<string?>? defaultName, string defaultLabel, string unavailableLabel)
     {
-        Source source = new(label, icon, enabled, setEnabled, () => selected() ?? "", setSelected, enumerate, defaultName, defaultLabel, unavailableLabel);
+        Source source = new(label, icon, enabled, setEnabled, selected, setSelected, enumerate, defaultName, defaultLabel, unavailableLabel);
         source.Control = SplitControl(label, icon, enabled(), value =>
         {
             RefreshSource(source);
@@ -505,13 +506,19 @@ internal partial class ScreenRecorderBarWindow : Window
         var screen = Screens.ScreenFromBounds(new PixelRect(RecordingRegion.X, RecordingRegion.Y, RecordingRegion.Width, RecordingRegion.Height)) ?? Screens.Primary;
         if (screen == null) return;
         PixelRect work = screen.WorkingArea;
-        double scaling = screen.Scaling;
+        double scaling = WindowScaling.GetPositionScaling(screen.Scaling);
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
         int height = (int)Math.Ceiling(Bounds.Height * scaling);
         int gap = (int)Math.Ceiling(8 * scaling);
         int top = RecordingRegion.Top - height - gap;
-        // Regions at the screen's top edge keep the bar just inside that edge.
-        if (top < work.Y) top = Math.Max(RecordingRegion.Top, work.Y) + gap;
+        if (top < work.Y)
+        {
+            int below = RecordingRegion.Bottom + gap;
+            // macOS (which places windows in points) keeps the bar outside the region if there is room below it. Otherwise
+            // regions at the screen's top edge keep the bar just inside that edge.
+            top = PlatformServices.Current.Windows.PositionsWindowsInPoints && below + height <= work.Bottom
+                ? below : Math.Max(RecordingRegion.Top, work.Y) + gap;
+        }
         int left = Math.Max(RecordingRegion.Left, work.X);
         int right = Math.Min(RecordingRegion.Right, work.Right);
         if (right <= left) { left = work.X; right = work.Right; }
@@ -525,7 +532,7 @@ internal partial class ScreenRecorderBarWindow : Window
         var screen = Screens.ScreenFromPoint(Position) ?? Screens.Primary;
         if (screen == null) return;
         PixelRect work = screen.WorkingArea;
-        double scaling = screen.Scaling;
+        double scaling = WindowScaling.GetPositionScaling(screen.Scaling);
         MaxWidth = Math.Max(280, work.Width / scaling - 16);
         PanelScroll.MaxHeight = Math.Max(100, work.Height / scaling - Toolbar.Bounds.Height - 110);
         int width = (int)Math.Ceiling(Bounds.Width * scaling);
@@ -695,7 +702,9 @@ internal partial class ScreenRecorderBarWindow : Window
         public string Icon { get; } = icon;
         public Func<bool> Enabled { get; } = enabled;
         public Action<bool> SetEnabled { get; } = setEnabled;
-        public Func<string> Selected { get; } = selected;
+        // A recorder that lists no devices but has a default (macOS system audio) has nothing to choose, so an id saved
+        // elsewhere does not apply.
+        public string Selected() => Devices.Length == 0 && ResolvedDefault != null ? "" : selected() ?? "";
         public Action<string> SetSelected { get; } = setSelected;
         public Func<DeviceChoice[]> Enumerate { get; } = enumerate;
         public Func<string?>? DefaultName { get; } = defaultName;

@@ -52,6 +52,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShareX.Platform.Linux", "Sh
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShareX.Platform.MacOS", "ShareX.Platform.MacOS\ShareX.Platform.MacOS.csproj", "{54CDFCD5-F217-4352-8EE3-D9A48CB38765}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShareX.ScreenRecordingLib.MacOS", "ShareX.ScreenRecordingLib.MacOS\ShareX.ScreenRecordingLib.MacOS.csproj", "{91413A2E-30C6-4DD7-9D72-2DBE04246097}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShareX.Platform.Tests", "ShareX.Platform.Tests\ShareX.Platform.Tests.csproj", "{2D828E29-D2EB-4BDA-AC73-F5D44FE2D119}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShareX.ImageEffectsLib.Tests", "ShareX.ImageEffectsLib.Tests\ShareX.ImageEffectsLib.Tests.csproj", "{18D3D838-C5D1-4115-8BCB-153BC1520C55}"
@@ -812,6 +814,46 @@ Global
 		{54CDFCD5-F217-4352-8EE3-D9A48CB38765}.Steam|Any CPU.Build.0 = Steam|x64
 		{54CDFCD5-F217-4352-8EE3-D9A48CB38765}.Steam|x86.ActiveCfg = Steam|x64
 		{54CDFCD5-F217-4352-8EE3-D9A48CB38765}.Steam|x86.Build.0 = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|ARM64.Build.0 = Debug|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|x64.ActiveCfg = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|x64.Build.0 = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|Any CPU.Build.0 = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|x86.ActiveCfg = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Debug|x86.Build.0 = Debug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|ARM64.ActiveCfg = MicrosoftStore|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|ARM64.Build.0 = MicrosoftStore|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|x64.ActiveCfg = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|x64.Build.0 = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|Any CPU.ActiveCfg = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|Any CPU.Build.0 = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|x86.ActiveCfg = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStore|x86.Build.0 = MicrosoftStore|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|ARM64.ActiveCfg = MicrosoftStoreDebug|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|ARM64.Build.0 = MicrosoftStoreDebug|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|x64.ActiveCfg = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|x64.Build.0 = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|Any CPU.ActiveCfg = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|Any CPU.Build.0 = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|x86.ActiveCfg = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.MicrosoftStoreDebug|x86.Build.0 = MicrosoftStoreDebug|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|ARM64.ActiveCfg = Release|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|ARM64.Build.0 = Release|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|x64.ActiveCfg = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|x64.Build.0 = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|Any CPU.ActiveCfg = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|Any CPU.Build.0 = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|x86.ActiveCfg = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Release|x86.Build.0 = Release|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|ARM64.ActiveCfg = Steam|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|ARM64.Build.0 = Steam|ARM64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|x64.ActiveCfg = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|x64.Build.0 = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|Any CPU.ActiveCfg = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|Any CPU.Build.0 = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|x86.ActiveCfg = Steam|x64
+		{91413A2E-30C6-4DD7-9D72-2DBE04246097}.Steam|x86.Build.0 = Steam|x64
 		{2D828E29-D2EB-4BDA-AC73-F5D44FE2D119}.Debug|ARM64.ActiveCfg = Debug|ARM64
 		{2D828E29-D2EB-4BDA-AC73-F5D44FE2D119}.Debug|ARM64.Build.0 = Debug|ARM64
 		{2D828E29-D2EB-4BDA-AC73-F5D44FE2D119}.Debug|x64.ActiveCfg = Debug|x64

@@ -25,6 +25,7 @@
 
 using ShareX.Platform.MacOS.Native;
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -44,7 +45,11 @@ internal sealed unsafe class MacScreenOverlay : IScreenOverlay
     // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary
     private const nuint CollectionBehavior = 1 | 16 | 64 | 256;
 
+    // Read from the recording thread, which leaves ShareX's windows out of a capture unless they are listed here.
+    private static readonly HashSet<uint> shownWindows = new HashSet<uint>();
+
     private readonly IntPtr window;
+    private uint windowNumber;
     private IntPtr pixels;
     private int bufferWidth;
     private int bufferHeight;
@@ -67,6 +72,15 @@ internal sealed unsafe class MacScreenOverlay : IScreenOverlay
             ObjC.SendBoolArg(view, "setWantsLayer:", true);
             return created;
         });
+    }
+
+    /// <summary>The window server ids of the overlays on screen. Thread safe.</summary>
+    internal static uint[] GetWindowNumbers()
+    {
+        lock (shownWindows)
+        {
+            return [.. shownWindows];
+        }
     }
 
     public OverlayBuffer GetBuffer(int width, int height)
@@ -106,6 +120,13 @@ internal sealed unsafe class MacScreenOverlay : IScreenOverlay
                 {
                     ObjC.Send(window, "orderFrontRegardless");
                     visible = true;
+                    // A window has a number only once it is ordered in.
+                    windowNumber = (uint)ObjC.SendNInt(window, "windowNumber");
+
+                    lock (shownWindows)
+                    {
+                        shownWindows.Add(windowNumber);
+                    }
                 }
             }
             finally
@@ -124,11 +145,22 @@ internal sealed unsafe class MacScreenOverlay : IScreenOverlay
         {
             ObjC.Send(window, "orderOut:", IntPtr.Zero);
             visible = false;
+            Unregister();
+        }
+    }
+
+    private void Unregister()
+    {
+        lock (shownWindows)
+        {
+            shownWindows.Remove(windowNumber);
         }
     }
 
     public void Dispose()
     {
+        Unregister();
+
         if (window != IntPtr.Zero)
         {
             ObjC.Send(window, "orderOut:", IntPtr.Zero);

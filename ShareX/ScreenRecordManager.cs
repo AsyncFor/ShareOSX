@@ -97,7 +97,7 @@ namespace ShareX
 
         private static async Task StartRecording(ScreenRecordOutput outputType, TaskSettings taskSettings, ScreenRecordStartMethod startMethod = ScreenRecordStartMethod.Region)
         {
-            // ShareX's own recorder where the system has one (Windows 11 22H2 and later); FFmpeg otherwise.
+            // ShareX's own recorder where the system has one (Windows 11 22H2 and later, macOS 14 and later); FFmpeg otherwise.
             bool useNative = taskSettings.CaptureSettings.ScreenRecordUseNative && PlatformServices.Current.NativeScreenRecorder.Support.IsSupported;
             bool isGif = outputType == ScreenRecordOutput.GIF;
             if (!useNative && isGif)

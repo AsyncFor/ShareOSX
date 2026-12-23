@@ -68,6 +68,7 @@
     <ProjectReference Include="..\ShareX.Platform.Windows\ShareX.Platform.Windows.csproj" />
     <ProjectReference Include="..\ShareX.Platform.Linux\ShareX.Platform.Linux.csproj" />
     <ProjectReference Include="..\ShareX.Platform.MacOS\ShareX.Platform.MacOS.csproj" />
+    <ProjectReference Include="..\ShareX.ScreenRecordingLib.MacOS\ShareX.ScreenRecordingLib.MacOS.csproj" />
     <ProjectReference Include="..\ShareX.UploadersLib\ShareX.UploadersLib.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -42,8 +42,14 @@ internal static class TaskFeatureSupport
 
     public static FeatureSupport Get(HotkeyType task) => Get(task, ApplicationState.DefaultTaskSettings);
 
-    private static FeatureSupport GetRecordingSupport(TaskSettings taskSettings) => PlatformServices.Current.ScreenRecording.GetSupport(
-        (taskSettings.UseDefaultCaptureSettings ? ApplicationState.DefaultTaskSettings : taskSettings).CaptureSettings.FFmpegOptions.FFmpegPath);
+    private static FeatureSupport GetRecordingSupport(TaskSettings taskSettings)
+    {
+        TaskSettingsCapture capture = (taskSettings.UseDefaultCaptureSettings ? ApplicationState.DefaultTaskSettings : taskSettings).CaptureSettings;
+        // ShareX's own recorder needs no FFmpeg.
+        FeatureSupport native = PlatformServices.Current.NativeScreenRecorder.Support;
+        return capture.ScreenRecordUseNative && native.IsSupported
+            ? native : PlatformServices.Current.ScreenRecording.GetSupport(capture.FFmpegOptions.FFmpegPath);
+    }
 
     public static FeatureSupport Get(HotkeyType task, TaskSettings taskSettings) => task switch
     {

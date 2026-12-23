@@ -104,8 +104,9 @@ public interface INativeScreenRecording : IAsyncDisposable
 }
 
 /// <summary>
-/// ShareX's own screen recorder, without FFmpeg: Windows Graphics Capture, Media Foundation (H.264/AAC MP4 and GIF) and WASAPI
-/// audio on Windows. Elsewhere screen recording goes through FFmpeg (<see cref="IScreenRecordingService"/>).
+/// ShareX's own screen recorder, without FFmpeg (H.264/AAC MP4 and GIF): Windows Graphics Capture, Media Foundation and WASAPI
+/// on Windows, ScreenCaptureKit and AVAssetWriter on macOS. Elsewhere screen recording goes through FFmpeg
+/// (<see cref="IScreenRecordingService"/>).
 /// </summary>
 public interface INativeScreenRecorderService
 {

@@ -660,15 +660,16 @@ internal sealed class TaskSettingsPageBuilder
         NumericUpDown startDelay = Number(() => (decimal)capture.ScreenRecordStartDelay, value => capture.ScreenRecordStartDelay = (float)value, 0, 3600, 0.1m);
         BindEnabled(startDelay, startDelayEnabled);
 
-        // ShareX's own recorder exists on Windows 11 22H2 and later; elsewhere its settings stay saved but disabled, and FFmpeg records.
-        FeatureSupport recordingSupport = FFmpegOptionsWindowViewModel.CurrentRecordingSupport;
+        // ShareX's own recorder exists on Windows 11 22H2 and later and on macOS 14 and later; elsewhere its settings stay saved but
+        // disabled, and FFmpeg records.
+        FeatureSupport ffmpegSupport = FFmpegOptionsWindowViewModel.CurrentRecordingSupport;
 
         return Page("capture-screen-recorder", Strings.TaskSettingsWindow_ScreenRecorder, AppIcons.Video,
             WithSupport(EnabledCard(_captureOverride, Strings.TaskSettingsWindow_NativeRecorder,
                 Check(Strings.TaskSettingsWindow_NativeRecorderEnabled, native),
                 systemAudio, systemAudioDevice, microphone, microphoneDevice, hardware, bitrate, hdrToneMapping), nativeSupport),
             WithSupport(cameraPanel, nativeSupport),
-            WithSupport(EnabledCard(_captureOverride, Strings.TaskSettingsWindow_Recording,
+            WithRecordingSupport(EnabledCard(_captureOverride, Strings.TaskSettingsWindow_Recording,
                 Check(Strings.ScreenRecorderBar_ShowBeforeRecording, () => capture.ScreenRecordShowBar, SetIfRecordingSupported<bool>(value => capture.ScreenRecordShowBar = value)),
                 Row(Strings.TaskSettingsWindow_ScreenRecordingFPS, Number(() => capture.ScreenRecordFPS, SetIfRecordingSupported<decimal>(value => capture.ScreenRecordFPS = (int)value), 1, 120)),
                 Row(Strings.TaskSettingsWindow_GIFFPS, Number(() => capture.GIFFPS, SetIfRecordingSupported<decimal>(value => capture.GIFFPS = (int)value), 1, HelpersOptions.DevMode ? 60 : 30)),
@@ -682,21 +683,42 @@ internal sealed class TaskSettingsPageBuilder
                 Check(Strings.TaskSettingsWindow_ShowRecordingButtonLabels, () => capture.ScreenRecordShowButtonLabels, SetIfRecordingSupported<bool>(value => capture.ScreenRecordShowButtonLabels = value)),
                 Check(Strings.TaskSettingsWindow_UseStartDelay, startDelayEnabled), Row(Strings.TaskSettingsWindow_StartDelaySeconds, startDelay),
                 Check(Strings.TaskSettingsWindow_UseFixedDuration, fixedDuration), Row(Strings.TaskSettingsWindow_DurationSeconds, duration)),
-                recordingSupport),
-            WithSupport(EnabledCard(_captureOverride, Strings.TaskSettingsWindow_EncodingAndCapture,
-                twoPass,
+                native),
+            WithRecordingSupport(EnabledCard(_captureOverride, Strings.TaskSettingsWindow_EncodingAndCapture,
+                WithSupport(twoPass, ffmpegSupport),
                 Check(Strings.TaskSettingsWindow_AskForConfirmationWhenAborting, () => capture.ScreenRecordAskConfirmationOnAbort, SetIfRecordingSupported<bool>(value => capture.ScreenRecordAskConfirmationOnAbort = value)),
-                legacyOptions),
-                recordingSupport));
+                WithSupport(legacyOptions, ffmpegSupport)),
+                native));
     }
 
     private static decimal RecordingSeconds(float value, float maximum) => float.IsFinite(value)
         ? (decimal)Math.Clamp(value, 0, maximum) : 0;
 
-    private static Action<T> SetIfRecordingSupported<T>(Action<T> setter) => value =>
+    /// <summary>ShareX's own recorder when the settings select it and the system has it; FFmpeg otherwise.</summary>
+    private FeatureSupport CurrentPageRecordingSupport =>
+        _settings.CaptureSettings.ScreenRecordUseNative && PlatformServices.Current.NativeScreenRecorder.Support.IsSupported
+            ? PlatformServices.Current.ScreenCapture.Support
+            : FFmpegOptionsWindowViewModel.CurrentRecordingSupport;
+
+    private Action<T> SetIfRecordingSupported<T>(Action<T> setter) => value =>
     {
-        if (FFmpegOptionsWindowViewModel.CurrentRecordingSupport.IsSupported) setter(value);
+        if (CurrentPageRecordingSupport.IsSupported) setter(value);
     };
+
+    private static Control WithRecordingSupport(Control control, BoundValue<bool> native)
+    {
+        FeatureSupport ffmpeg = FFmpegOptionsWindowViewModel.CurrentRecordingSupport;
+        if (ffmpeg.IsSupported) return control;
+        if (!PlatformServices.Current.NativeScreenRecorder.Support.IsSupported) return WithSupport(control, ffmpeg);
+        FeatureSupport capture = PlatformServices.Current.ScreenCapture.Support;
+        if (!capture.IsSupported) return WithSupport(control, capture);
+        // FFmpeg cannot record here, so the controls follow the native recorder switch.
+        Border content = new() { Child = control };
+        BindEnabled(content, native);
+        Border wrapper = new() { Background = Brushes.Transparent, Child = content };
+        BindDisabledTip(wrapper, native, ffmpeg.Reason, invert: true);
+        return wrapper;
+    }
 
     private async Task ShowScreenRecordingOptions()
     {
@@ -2125,13 +2147,13 @@ internal sealed class TaskSettingsPageBuilder
 
 
     // Explains why a control is disabled. The tooltip only exists while the value that disables it is true.
-    private static void BindDisabledTip(Control control, BoundValue<bool> disabledWhen, string tooltip)
+    private static void BindDisabledTip(Control control, BoundValue<bool> disabledWhen, string? tooltip, bool invert = false)
     {
         ToolTip.SetShowOnDisabled(control, true);
         control.Bind(ToolTip.TipProperty, new Binding(nameof(BoundValue<bool>.Value))
         {
             Source = disabledWhen,
-            Converter = new FuncValueConverter<bool, string?>(value => value ? tooltip : null)
+            Converter = new FuncValueConverter<bool, string?>(value => value != invert ? tooltip : null)
         });
     }
 
