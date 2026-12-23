@@ -76,6 +76,9 @@ internal static unsafe partial class CoreGraphics
     public static partial IntPtr CGColorSpaceCreateDeviceRGB();
 
     [LibraryImport(Library)]
+    public static partial IntPtr CGColorSpaceCreateWithName(IntPtr name);
+
+    [LibraryImport(Library)]
     public static partial void CGColorSpaceRelease(IntPtr space);
 
     [LibraryImport(Library)]

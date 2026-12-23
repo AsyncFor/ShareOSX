@@ -317,6 +317,8 @@ public sealed class MacWindowService : IWindowService
         return true;
     });
 
+    public void UseSrgbWindows() => MetalLayerColors.UseSrgb();
+
     public PlatformRectangle? GetClientBounds(long windowHandle) => GetWindowBounds(windowHandle);
 
     public PlatformWindow? GetActiveWindow()

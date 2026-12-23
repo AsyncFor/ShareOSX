@@ -30,6 +30,7 @@ using Avalonia.Input;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using ShareX.Platform;
 
 namespace ShareX.AvaloniaUI.Integration;
 
@@ -71,6 +72,11 @@ public sealed class ShareXAvaloniaApplication : Application
         });
 
         MenuItem.SubmenuOpenedEvent.AddClassHandler<MenuItem>((item, _) => item.Resources["FlyoutThemeMaxWidth"] = double.PositiveInfinity);
+
+        if (PlatformServices.IsInitialized)
+        {
+            PlatformServices.Current.Windows.UseSrgbWindows();
+        }
     }
 
     public override void OnFrameworkInitializationCompleted()

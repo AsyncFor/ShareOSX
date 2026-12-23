@@ -84,6 +84,15 @@ internal static unsafe partial class ObjC
     [return: MarshalAs(UnmanagedType.U1)]
     public static partial bool AddMethod(IntPtr cls, IntPtr selector, IntPtr implementation, string types);
 
+    [LibraryImport(LibObjC, EntryPoint = "class_getInstanceMethod")]
+    public static partial IntPtr GetInstanceMethod(IntPtr cls, IntPtr selector);
+
+    [LibraryImport(LibObjC, EntryPoint = "method_getImplementation")]
+    public static partial IntPtr GetImplementation(IntPtr method);
+
+    [LibraryImport(LibObjC, EntryPoint = "method_setImplementation")]
+    public static partial IntPtr SetImplementation(IntPtr method, IntPtr implementation);
+
     // objc_msgSend must be called through a pointer cast to the exact signature of each method.
     public static IntPtr Send(IntPtr receiver, string selector) =>
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr>)msgSend)(receiver, Selector(selector));
